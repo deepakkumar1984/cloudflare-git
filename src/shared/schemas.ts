@@ -7,6 +7,7 @@ import {
   MAX_PAGE_SIZE,
   MAX_PROVIDER_REPO_SEGMENTS,
   MAX_TITLE_LENGTH,
+  RESERVED_PROJECT_SLUGS,
   RESERVED_SLUGS,
   ROLES,
   SLUG_RE,
@@ -25,6 +26,18 @@ export const slugSchema = z
   .max(63, "Must be at most 63 characters")
   .regex(SLUG_RE, "Use lowercase letters, numbers, and hyphens")
   .refine((value) => !RESERVED_SLUGS.has(value), "This path is reserved");
+
+export const projectSlugSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(2, "Must be at least 2 characters")
+  .max(63, "Must be at most 63 characters")
+  .regex(SLUG_RE, "Use lowercase letters, numbers, and hyphens")
+  .refine(
+    (value) => !RESERVED_PROJECT_SLUGS.has(value),
+    "This path is reserved"
+  );
 
 export const titleSchema = z
   .string()
@@ -71,7 +84,7 @@ export const groupUpdateSchema = z.object({
 });
 
 export const projectCreateSchema = z.object({
-  slug: slugSchema,
+  slug: projectSlugSchema,
   name: z.string().trim().min(1).max(100),
   description: z.string().max(2_000).optional().default(""),
   visibility: visibilitySchema.optional().default("private"),
@@ -142,7 +155,7 @@ export const providerRepositoriesQuerySchema = z.object({
 });
 
 export const projectImportSchema = z.object({
-  slug: slugSchema,
+  slug: projectSlugSchema,
   name: z.string().trim().min(1).max(100),
   description: z.string().max(2_000).optional().default(""),
   visibility: visibilitySchema.optional().default("private"),
@@ -153,7 +166,7 @@ export const projectImportSchema = z.object({
 });
 
 export const projectImportUrlSchema = z.object({
-  slug: slugSchema,
+  slug: projectSlugSchema,
   name: z.string().trim().min(1).max(100),
   description: z.string().max(2_000).optional().default(""),
   visibility: visibilitySchema.optional().default("private"),

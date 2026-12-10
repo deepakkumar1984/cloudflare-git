@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { groupCreateSchema, projectCreateSchema } from "@shared/schemas";
 import { validatePath, validateRef } from "@worker/services/repository";
 
 describe("repository path validation", () => {
@@ -57,5 +58,24 @@ describe("repository path validation", () => {
     expect(() =>
       validatePath(Array.from({ length: 51 }, () => "a").join("/"))
     ).toThrow();
+  });
+});
+
+describe("slug reservation", () => {
+  it("allows non-colliding top-level route words like auth as project slugs", () => {
+    expect(
+      projectCreateSchema.safeParse({ slug: "auth", name: "Auth" }).success
+    ).toBe(true);
+    expect(
+      groupCreateSchema.safeParse({ slug: "auth", name: "Auth" }).success
+    ).toBe(false);
+  });
+
+  it("still reserves group-scoped subroutes as project slugs", () => {
+    for (const slug of ["members", "new", "projects", "settings"]) {
+      expect(projectCreateSchema.safeParse({ slug, name: "X" }).success).toBe(
+        false
+      );
+    }
   });
 });

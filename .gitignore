@@ -18,3 +18,4 @@ test-results/
 *.log
 .DS_Store
 videos/
+.import.env

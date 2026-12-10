@@ -112,7 +112,7 @@ export type ProvisioningState = (typeof PROVISIONING_STATES)[number];
 
 export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-/** Route words that cannot be used as a group or project path. */
+/** Route words that cannot be used as a group path. */
 export const RESERVED_SLUGS = new Set([
   "api",
   "assets",
@@ -128,6 +128,14 @@ export const RESERVED_SLUGS = new Set([
   "sign-in",
   "sign-up",
   "users",
+]);
+
+/** Group-scoped route words that cannot be used as a project path. */
+export const RESERVED_PROJECT_SLUGS = new Set([
+  "members",
+  "new",
+  "projects",
+  "settings",
 ]);
 
 export const DEFAULT_BRANCH = "main";
