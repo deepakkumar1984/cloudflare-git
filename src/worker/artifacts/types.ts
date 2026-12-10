@@ -92,6 +92,24 @@ export interface ImportRepositoryInput {
   };
 }
 
+export type MergeStrategy = "merge_commit" | "fast_forward";
+
+export interface MergeBranchesInput {
+  sourceSha: string;
+  targetBranch: string;
+  targetSha: string;
+  baseSha: string;
+  strategy: MergeStrategy;
+  message: string;
+  author: { name: string; email: string };
+}
+
+export interface MergeBranchesResult {
+  sha: string;
+  detection: "fast_forward" | "merge_commit";
+  commit: ArtifactsCommit;
+}
+
 export interface GitStorage {
   createRepository(
     name: string,
@@ -127,6 +145,12 @@ export interface GitStorage {
     opts?: { ref?: string; limit?: number; offset?: number }
   ): Promise<ArtifactsCommit[]>;
   listRefs(name: string): Promise<ServerRef[]>;
+  createRef(name: string, ref: string, sha: string): Promise<void>;
+  deleteRef(name: string, ref: string, expectedOldSha?: string): Promise<void>;
+  mergeBranches(
+    name: string,
+    input: MergeBranchesInput
+  ): Promise<MergeBranchesResult>;
 }
 
 export function isArtifactsErrorCode(error: unknown, code: string): boolean {

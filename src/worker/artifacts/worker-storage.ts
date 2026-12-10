@@ -10,9 +10,16 @@ import {
   type CreatedRepository,
   type GitStorage,
   type ImportRepositoryInput,
+  type MergeBranchesInput,
+  type MergeBranchesResult,
   type ServerRef,
   stripTokenExpiry,
 } from "./types";
+import {
+  createRemoteRef,
+  deleteRemoteRef,
+  mergeRemoteBranches,
+} from "@worker/services/git-write";
 
 type DisposableRepo = ArtifactsRepo & { [Symbol.dispose]?: () => void };
 
@@ -162,5 +169,24 @@ export class WorkerGitStorage implements GitStorage {
     } finally {
       await this.revokeToken(name, token.id).catch(() => false);
     }
+  }
+
+  async createRef(name: string, ref: string, sha: string): Promise<void> {
+    await createRemoteRef(this, name, ref, sha);
+  }
+
+  async deleteRef(
+    name: string,
+    ref: string,
+    expectedOldSha?: string
+  ): Promise<void> {
+    await deleteRemoteRef(this, name, ref, expectedOldSha);
+  }
+
+  async mergeBranches(
+    name: string,
+    input: MergeBranchesInput
+  ): Promise<MergeBranchesResult> {
+    return mergeRemoteBranches(this, name, input);
   }
 }

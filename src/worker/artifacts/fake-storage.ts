@@ -8,8 +8,15 @@ import {
   type CreatedRepository,
   type GitStorage,
   type ImportRepositoryInput,
+  type MergeBranchesInput,
+  type MergeBranchesResult,
   type ServerRef,
 } from "./types";
+import { conflict, notFound } from "@worker/lib/errors";
+import {
+  computeThreeWayMerge,
+  type MergedFileEntry,
+} from "@worker/services/git-write";
 
 function hashText(value: string, seed = 0): string {
   let a = 0x811c9dc5 ^ seed;
@@ -335,6 +342,190 @@ export class FakeGitStorage implements GitStorage {
       ref,
       oid,
     }));
+  }
+
+  async createRef(name: string, ref: string, sha: string): Promise<void> {
+    const repo = this.get(name);
+    if (repo.refs.has(ref)) {
+      throw conflict("Branch already exists");
+    }
+    if (!repo.commits.has(sha)) {
+      throw notFound("Target commit not found");
+    }
+    repo.refs.set(ref, sha);
+    repo.infoValue = {
+      ...repo.infoValue,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  async deleteRef(
+    name: string,
+    ref: string,
+    expectedOldSha?: string
+  ): Promise<void> {
+    const repo = this.get(name);
+    const current = repo.refs.get(ref);
+    if (!current) {
+      throw notFound("Branch not found");
+    }
+    if (expectedOldSha && current !== expectedOldSha) {
+      throw conflict("Branch has changed since it was last read");
+    }
+    repo.refs.delete(ref);
+    repo.infoValue = {
+      ...repo.infoValue,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  async mergeBranches(
+    name: string,
+    input: MergeBranchesInput
+  ): Promise<MergeBranchesResult> {
+    const repo = this.get(name);
+    const targetRef = `refs/heads/${input.targetBranch}`;
+    const currentTarget = repo.refs.get(targetRef);
+    if (!currentTarget) throw notFound("Target branch not found");
+    if (currentTarget !== input.targetSha) {
+      throw conflict("Target branch changed while merging. Refresh and retry.");
+    }
+
+    if (input.strategy === "fast_forward") {
+      if (input.targetSha !== input.baseSha) {
+        throw conflict(
+          "Target branch has diverged from the source branch. Use a merge commit instead."
+        );
+      }
+      const sourceCommit = repo.commits.get(input.sourceSha);
+      if (!sourceCommit) throw notFound("Source commit not found");
+      repo.refs.set(targetRef, input.sourceSha);
+      const nowIso = new Date().toISOString();
+      repo.infoValue = {
+        ...repo.infoValue,
+        lastPushAt: nowIso,
+        updatedAt: nowIso,
+      };
+      return {
+        sha: input.sourceSha,
+        detection: "fast_forward",
+        commit: sourceCommit,
+      };
+    }
+
+    let treeHash: string;
+    if (input.targetSha === input.baseSha) {
+      const sourceCommit = repo.commits.get(input.sourceSha);
+      if (!sourceCommit) throw notFound("Source commit not found");
+      treeHash = sourceCommit.treeHash;
+    } else {
+      const outcome = await computeThreeWayMerge(
+        repo,
+        input.baseSha,
+        input.targetSha,
+        input.sourceSha
+      );
+      if (!outcome.ok) {
+        throw conflict(
+          `Merge conflicts in ${outcome.conflicts.length} file${outcome.conflicts.length === 1 ? "" : "s"}. Resolve them locally and push.`,
+          { conflicts: outcome.conflicts }
+        );
+      }
+      treeHash = this.buildMergedTree(repo, outcome.files);
+    }
+
+    const timestamp = Math.floor(Date.now() / 1_000);
+    const parents = [input.targetSha, input.sourceSha];
+    const hash = hashText(
+      `${treeHash}:${input.message}:${timestamp}:${parents.join(",")}:${Math.random()}`
+    );
+    const commit: ArtifactsCommit = {
+      hash,
+      treeHash,
+      message: input.message.replace(/\n$/, ""),
+      author: input.author,
+      committer: input.author,
+      parents,
+      authoredAt: timestamp,
+      committedAt: timestamp,
+    };
+    repo.commits.set(hash, commit);
+    repo.refs.set(targetRef, hash);
+    repo.infoValue = {
+      ...repo.infoValue,
+      lastPushAt: toIso(timestamp),
+      updatedAt: toIso(timestamp),
+    };
+    return {
+      sha: hash,
+      detection: "merge_commit",
+      commit,
+    };
+  }
+
+  private buildMergedTree(
+    repo: FakeRepo,
+    files: Map<string, MergedFileEntry>
+  ): string {
+    type Node = {
+      files: Map<string, MergedFileEntry>;
+      dirs: Map<string, Node>;
+    };
+    const root: Node = { files: new Map(), dirs: new Map() };
+    for (const [path, entry] of files) {
+      const parts = path.split("/").filter(Boolean);
+      let node = root;
+      for (let i = 0; i < parts.length - 1; i += 1) {
+        const part = parts[i]!;
+        if (!node.dirs.has(part)) {
+          node.dirs.set(part, { files: new Map(), dirs: new Map() });
+        }
+        node = node.dirs.get(part)!;
+      }
+      node.files.set(parts.at(-1)!, entry);
+    }
+
+    const writeNode = (
+      node: Node
+    ): { hash: string; entries: ArtifactsTreeEntry[] } => {
+      const entries: ArtifactsTreeEntry[] = [];
+      for (const [fileName, entry] of node.files) {
+        let blobHash = entry.hash;
+        if (entry.newContent !== undefined) {
+          const text = new TextDecoder().decode(entry.newContent);
+          blobHash = hashText(text);
+          repo.blobs.set(
+            blobHash,
+            new Blob([text], { type: "text/plain;charset=utf-8" })
+          );
+        }
+        entries.push({
+          name: fileName,
+          mode: entry.mode,
+          hash: blobHash,
+          type: entry.type,
+        });
+      }
+      for (const [dirName, child] of node.dirs) {
+        const written = writeNode(child);
+        entries.push({
+          name: dirName,
+          mode: "40000",
+          hash: written.hash,
+          type: "tree",
+        });
+      }
+      entries.sort((a, b) => a.name.localeCompare(b.name));
+      const treeHash = hashText(
+        entries
+          .map((entry) => `${entry.mode}:${entry.name}:${entry.hash}`)
+          .join("\n")
+      );
+      repo.trees.set(treeHash, entries);
+      return { hash: treeHash, entries };
+    };
+
+    return writeNode(root).hash;
   }
 
   /** Test/local helper: creates a commit with a nested file tree. */

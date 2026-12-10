@@ -262,9 +262,12 @@ forwards them:
 - Only the Git smart-HTTP operations (`info/refs`, `git-upload-pack`,
   `git-receive-pack`) are accepted; the namespace and repository must exist in
   the app database.
-- The user's Artifacts token is passed through unchanged. The proxy never mints
-  or stores credentials, and only forwards a small allowlist of Git headers —
-  browser cookies and origin headers are dropped.
+- Git clients can authenticate with either their account username/email and
+  password over HTTP Basic Auth (verified against D1, permission-checked, and
+  exchanged for an ephemeral scope-matched Artifacts token that is revoked once
+  the request finishes) or a short-lived Artifacts token minted from the Clone
+  dialog. Only a small allowlist of Git headers is forwarded — browser cookies,
+  origin headers, and user passwords are never sent to Artifacts.
 - Request and response bodies stream through the Worker. Artifacts' per-push cap
   is 64 MiB, below the 100 MB request-body limit for Free/Pro zones; very large
   or very slow clones still consume Worker and proxy time.

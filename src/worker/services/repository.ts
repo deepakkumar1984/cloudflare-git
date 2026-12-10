@@ -1,7 +1,14 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { chunkRows, COMMIT_UPSERT_BATCH_ROWS, writeBatch } from "@db/batch";
 import type { Database } from "@db/client";
-import { gitCommits, gitRefs, projects, type Project } from "@db/schema";
+import {
+  gitCommits,
+  gitRefs,
+  mergeRequests,
+  projects,
+  user,
+  type Project,
+} from "@db/schema";
 import {
   MAX_INLINE_FILE_BYTES,
   MAX_LOG_COMMITS,
@@ -14,7 +21,9 @@ import type {
   ArtifactsTreeEntry,
   GitStorage,
 } from "@worker/artifacts";
-import { conflict, notFound, tooLarge } from "@worker/lib/errors";
+import { badRequest, conflict, notFound, tooLarge } from "@worker/lib/errors";
+import { findMergeBase, getFilePatch, listChangedFiles } from "./diff";
+import { recordAudit, recordEvent } from "./events";
 import {
   detectMergesForTargetPush,
   updateOpenMrsForSourcePush,
@@ -411,7 +420,174 @@ export async function getCommitDetail(
   };
 }
 
-export async function getBranches(db: Database, project: Project) {
+export async function getCommitDiff(
+  db: Database,
+  storage: GitStorage,
+  project: Project,
+  ref: string
+) {
+  const sha = SHA_RE.test(ref) ? ref : await resolveRefSha(db, project, ref);
+  if (!sha) throw notFound("Commit not found");
+  const commit = await storage.readCommit(project.artifactsRepoName, sha);
+  if (!commit) throw notFound("Commit not found");
+  const baseSha = commit.parents[0] ?? null;
+  const changed = await listChangedFiles(
+    storage,
+    project,
+    baseSha,
+    commit.hash
+  );
+  return {
+    baseSha,
+    headSha: commit.hash,
+    files: changed.files,
+    truncated: changed.truncated,
+  };
+}
+
+export async function getCommitFilePatch(
+  db: Database,
+  storage: GitStorage,
+  project: Project,
+  ref: string,
+  path: string,
+  oldPath?: string
+) {
+  const cleanPath = validatePath(path);
+  if (!cleanPath) throw notFound("File not found");
+  const cleanOldPath = oldPath ? validatePath(oldPath) : undefined;
+  const sha = SHA_RE.test(ref) ? ref : await resolveRefSha(db, project, ref);
+  if (!sha) throw notFound("Commit not found");
+  const commit = await storage.readCommit(project.artifactsRepoName, sha);
+  if (!commit) throw notFound("Commit not found");
+  const baseSha = commit.parents[0] ?? null;
+  const patch = await getFilePatch(
+    storage,
+    project,
+    baseSha,
+    commit.hash,
+    cleanPath,
+    cleanOldPath
+  );
+  return { patch };
+}
+
+export async function compareRefs(
+  db: Database,
+  storage: GitStorage,
+  project: Project,
+  baseRef: string,
+  headRef: string
+) {
+  const cleanBase = validateRef(baseRef);
+  const cleanHead = validateRef(headRef);
+  const [baseSha, headSha] = await Promise.all([
+    resolveRefSha(db, project, cleanBase),
+    resolveRefSha(db, project, cleanHead),
+  ]);
+  if (!baseSha) throw notFound(`Base ref "${cleanBase}" not found`);
+  if (!headSha) throw notFound(`Head ref "${cleanHead}" not found`);
+
+  const mergeBase = await findMergeBase(storage, project, headSha, baseSha);
+  const changed = await listChangedFiles(
+    storage,
+    project,
+    mergeBase.sha,
+    headSha
+  );
+
+  let commits: Array<{
+    hash: string;
+    message: string;
+    author: { name: string; email: string };
+    committedAt: string;
+  }> = [];
+  if (headSha !== baseSha && headSha !== mergeBase.sha) {
+    const log = await storage.log(project.artifactsRepoName, {
+      ref: headSha,
+      limit: 100,
+    });
+    const baseIndex = log.findIndex((item) => item.hash === mergeBase.sha);
+    const slice = baseIndex >= 0 ? log.slice(0, baseIndex) : log;
+    commits = slice.map((item) => ({
+      hash: item.hash,
+      message: item.message,
+      author: item.author,
+      committedAt: new Date(item.committedAt * 1_000).toISOString(),
+    }));
+  }
+
+  const [existingMr] = await db
+    .select({
+      iid: mergeRequests.iid,
+      title: mergeRequests.title,
+      state: mergeRequests.state,
+      draft: mergeRequests.draft,
+    })
+    .from(mergeRequests)
+    .where(
+      and(
+        eq(mergeRequests.projectId, project.id),
+        eq(mergeRequests.sourceBranch, cleanHead),
+        eq(mergeRequests.targetBranch, cleanBase),
+        eq(mergeRequests.state, "opened")
+      )
+    )
+    .orderBy(desc(mergeRequests.updatedAt))
+    .limit(1);
+
+  return {
+    baseRef: cleanBase,
+    headRef: cleanHead,
+    baseSha,
+    headSha,
+    mergeBaseSha: mergeBase.sha,
+    baseOutdated: !mergeBase.found,
+    commits,
+    files: changed.files,
+    truncated: changed.truncated,
+    existingMr: existingMr ?? null,
+  };
+}
+
+export async function compareFilePatch(
+  db: Database,
+  storage: GitStorage,
+  project: Project,
+  baseRef: string,
+  headRef: string,
+  path: string,
+  oldPath?: string
+) {
+  const cleanBase = validateRef(baseRef);
+  const cleanHead = validateRef(headRef);
+  const cleanPath = validatePath(path);
+  if (!cleanPath) throw notFound("File not found");
+  const cleanOldPath = oldPath ? validatePath(oldPath) : undefined;
+  const [baseSha, headSha] = await Promise.all([
+    resolveRefSha(db, project, cleanBase),
+    resolveRefSha(db, project, cleanHead),
+  ]);
+  if (!baseSha) throw notFound(`Base ref "${cleanBase}" not found`);
+  if (!headSha) throw notFound(`Head ref "${cleanHead}" not found`);
+
+  const mergeBase = await findMergeBase(storage, project, headSha, baseSha);
+  const patch = await getFilePatch(
+    storage,
+    project,
+    mergeBase.sha,
+    headSha,
+    cleanPath,
+    cleanOldPath
+  );
+  return { patch };
+}
+
+export async function getBranches(
+  db: Database,
+  project: Project,
+  storage?: GitStorage
+) {
   const refs = await db
     .select()
     .from(gitRefs)
@@ -423,34 +599,166 @@ export async function getBranches(db: Database, project: Project) {
       )
     );
   if (refs.length === 0) return [];
-  const commits = await db
-    .select()
-    .from(gitCommits)
-    .where(
-      and(
-        eq(gitCommits.projectId, project.id),
-        inArray(
-          gitCommits.sha,
-          refs.map((ref) => ref.sha)
+
+  const uniqueShas = [...new Set(refs.map((ref) => ref.sha))];
+  const cachedCommits: Array<typeof gitCommits.$inferSelect> = [];
+  for (const chunk of chunkRows(uniqueShas, 50)) {
+    const rows = await db
+      .select()
+      .from(gitCommits)
+      .where(
+        and(
+          eq(gitCommits.projectId, project.id),
+          inArray(gitCommits.sha, chunk)
+        )
+      );
+    cachedCommits.push(...rows);
+  }
+
+  interface BranchCommitInfo {
+    hash: string;
+    message: string;
+    author: { name: string; email: string };
+    committedAt: string;
+  }
+
+  const bySha = new Map<string, BranchCommitInfo>(
+    cachedCommits.map((commit) => [
+      commit.sha,
+      {
+        hash: commit.sha,
+        message: commit.message,
+        author: { name: commit.authorName, email: commit.authorEmail },
+        committedAt: commit.committedAt.toISOString(),
+      },
+    ])
+  );
+
+  if (storage) {
+    const missingShas = uniqueShas.filter((sha) => !bySha.has(sha));
+    if (missingShas.length > 0) {
+      const fetchedInputs: CommitMetadataInput[] = [];
+      for (const sha of missingShas.slice(0, 50)) {
+        const read = await storage
+          .readCommit(project.artifactsRepoName, sha)
+          .catch(() => null);
+        if (!read) continue;
+        const input = toCommitInput(read);
+        fetchedInputs.push(input);
+        bySha.set(sha, {
+          hash: input.hash,
+          message: input.message,
+          author: input.author,
+          committedAt: input.committedAt.toISOString(),
+        });
+      }
+      if (fetchedInputs.length > 0) {
+        await upsertCommits(db, project.id, fetchedInputs).catch(() => {});
+      }
+    }
+  }
+
+  const authorEmails = [
+    ...new Set(
+      [...bySha.values()]
+        .map((commit) => commit.author.email.trim().toLowerCase())
+        .filter(Boolean)
+    ),
+  ];
+  const userByEmail = new Map<
+    string,
+    {
+      id: string;
+      name: string;
+      username: string | null;
+      displayUsername: string | null;
+      image: string | null;
+    }
+  >();
+  for (const chunk of chunkRows(authorEmails, 50)) {
+    const rows = await db
+      .select({
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        username: user.username,
+        displayUsername: user.displayUsername,
+        image: user.image,
+      })
+      .from(user)
+      .where(inArray(sql`lower(${user.email})`, chunk));
+    for (const row of rows) {
+      userByEmail.set(row.email.toLowerCase(), {
+        id: row.id,
+        name: row.name,
+        username: row.username,
+        displayUsername: row.displayUsername,
+        image: row.image,
+      });
+    }
+  }
+
+  const branchNames = refs.map((ref) =>
+    ref.refName.replace(/^refs\/heads\//, "")
+  );
+  const mrByBranch = new Map<
+    string,
+    {
+      iid: number;
+      title: string;
+      state: "opened" | "merged" | "closed";
+      draft: boolean;
+    }
+  >();
+  for (const chunk of chunkRows(branchNames, 50)) {
+    const rows = await db
+      .select({
+        sourceBranch: mergeRequests.sourceBranch,
+        iid: mergeRequests.iid,
+        title: mergeRequests.title,
+        state: mergeRequests.state,
+        draft: mergeRequests.draft,
+      })
+      .from(mergeRequests)
+      .where(
+        and(
+          eq(mergeRequests.projectId, project.id),
+          inArray(mergeRequests.sourceBranch, chunk),
+          inArray(mergeRequests.state, ["opened", "merged"])
         )
       )
-    );
-  const bySha = new Map(commits.map((commit) => [commit.sha, commit]));
+      .orderBy(desc(mergeRequests.updatedAt));
+    for (const row of rows) {
+      const existing = mrByBranch.get(row.sourceBranch);
+      if (
+        !existing ||
+        (existing.state !== "opened" && row.state === "opened")
+      ) {
+        mrByBranch.set(row.sourceBranch, {
+          iid: row.iid,
+          title: row.title,
+          state: row.state,
+          draft: row.draft,
+        });
+      }
+    }
+  }
+
   return refs
     .map((ref) => {
-      const commit = bySha.get(ref.sha);
+      const name = ref.refName.replace(/^refs\/heads\//, "");
+      const commit = bySha.get(ref.sha) ?? null;
+      const owner = commit?.author.email
+        ? (userByEmail.get(commit.author.email.trim().toLowerCase()) ?? null)
+        : null;
       return {
-        name: ref.refName.replace(/^refs\/heads\//, ""),
+        name,
         sha: ref.sha,
+        isDefault: name === project.defaultBranch,
         updatedAt: ref.updatedAt.toISOString(),
-        commit: commit
-          ? {
-              hash: commit.sha,
-              message: commit.message,
-              author: { name: commit.authorName, email: commit.authorEmail },
-              committedAt: commit.committedAt.toISOString(),
-            }
-          : null,
+        commit,
+        owner,
+        mergeRequest: mrByBranch.get(name) ?? null,
       };
     })
     .sort((a, b) => {
@@ -458,6 +766,143 @@ export async function getBranches(db: Database, project: Project) {
       if (b.name === project.defaultBranch) return 1;
       return a.name.localeCompare(b.name);
     });
+}
+
+export async function createBranch(
+  db: Database,
+  storage: GitStorage,
+  project: Project,
+  input: { name: string; fromRef?: string; actorId: string }
+) {
+  const branchName = validateRef(input.name);
+  if (
+    branchName === "HEAD" ||
+    branchName.startsWith("refs/") ||
+    branchName.startsWith(".")
+  ) {
+    throw badRequest("Invalid branch name");
+  }
+
+  const refName = `refs/heads/${branchName}`;
+  const [existing] = await db
+    .select({ id: gitRefs.id, deletedAt: gitRefs.deletedAt })
+    .from(gitRefs)
+    .where(and(eq(gitRefs.projectId, project.id), eq(gitRefs.refName, refName)))
+    .limit(1);
+  if (existing && !existing.deletedAt) {
+    throw conflict(`Branch "${branchName}" already exists`);
+  }
+
+  const sourceRef = input.fromRef?.trim() || project.defaultBranch;
+  const sha = await resolveRefSha(db, project, sourceRef);
+  if (!sha) throw notFound(`Source ref "${sourceRef}" not found`);
+
+  await storage.createRef(project.artifactsRepoName, refName, sha);
+
+  const now = new Date();
+  await db
+    .insert(gitRefs)
+    .values({
+      projectId: project.id,
+      refName,
+      refType: "branch",
+      sha,
+      lastEventAt: now,
+      deletedAt: null,
+    })
+    .onConflictDoUpdate({
+      target: [gitRefs.projectId, gitRefs.refName],
+      set: {
+        sha,
+        deletedAt: null,
+        lastEventAt: now,
+        updatedAt: now,
+      },
+    });
+  await db
+    .update(projects)
+    .set({ lastSyncedAt: now, updatedAt: now })
+    .where(eq(projects.id, project.id));
+
+  await recordEvent(db, {
+    projectId: project.id,
+    groupId: project.groupId,
+    actorId: input.actorId,
+    action: "branch.created",
+    targetType: "ref",
+    targetId: refName,
+    metadata: { branch: branchName, from: sourceRef, sha },
+  });
+
+  const branches = await getBranches(db, project, storage);
+  const created = branches.find((branch) => branch.name === branchName);
+  return (
+    created ?? {
+      name: branchName,
+      sha,
+      isDefault: branchName === project.defaultBranch,
+      updatedAt: now.toISOString(),
+      commit: null,
+      owner: null,
+      mergeRequest: null,
+    }
+  );
+}
+
+export async function deleteBranch(
+  db: Database,
+  storage: GitStorage,
+  project: Project,
+  input: { name: string; actorId: string; ipAddress?: string }
+): Promise<void> {
+  const branchName = validateRef(input.name);
+  if (branchName === project.defaultBranch) {
+    throw conflict(
+      "Cannot delete the default branch. Change the default branch in settings first."
+    );
+  }
+  const refName = `refs/heads/${branchName}`;
+  const [existing] = await db
+    .select()
+    .from(gitRefs)
+    .where(
+      and(
+        eq(gitRefs.projectId, project.id),
+        eq(gitRefs.refName, refName),
+        isNull(gitRefs.deletedAt)
+      )
+    )
+    .limit(1);
+  if (!existing) throw notFound(`Branch "${branchName}" not found`);
+
+  await storage.deleteRef(project.artifactsRepoName, refName, existing.sha);
+
+  const now = new Date();
+  await db
+    .update(gitRefs)
+    .set({ deletedAt: now, lastEventAt: now, updatedAt: now })
+    .where(eq(gitRefs.id, existing.id));
+  await db
+    .update(projects)
+    .set({ lastSyncedAt: now, updatedAt: now })
+    .where(eq(projects.id, project.id));
+
+  await recordEvent(db, {
+    projectId: project.id,
+    groupId: project.groupId,
+    actorId: input.actorId,
+    action: "branch.deleted",
+    targetType: "ref",
+    targetId: refName,
+    metadata: { branch: branchName, sha: existing.sha },
+  });
+  await recordAudit(db, {
+    actorId: input.actorId,
+    projectId: project.id,
+    action: "branch.deleted",
+    detail: { branch: branchName, sha: existing.sha },
+    ipAddress: input.ipAddress,
+  });
 }
 
 export async function getTags(

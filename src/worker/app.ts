@@ -87,9 +87,11 @@ export function createApp() {
 
   // Public clone/push URLs on the app's own domain (`/<group>/<project>.git`
   // and legacy `/git/<namespace>/<repo>.git`). Git clients authenticate with
-  // Artifacts tokens, not browser sessions or CSRF tokens, so this sits
-  // outside the API middleware. The proxy only forwards smart-HTTP operations
-  // and validates the repository path against the database.
+  // HTTP Basic account credentials (exchanged for an ephemeral Artifacts token
+  // after permission checks) or a direct Artifacts token, not browser sessions
+  // or CSRF tokens, so this sits outside the API middleware. The proxy only
+  // forwards smart-HTTP operations and validates the repository path against
+  // the database.
   app.use("/git/*", requestIdMiddleware, securityHeaders, requestContext);
   app.route("/git", gitProxyRoutes);
 

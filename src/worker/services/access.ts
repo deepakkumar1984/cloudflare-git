@@ -49,6 +49,41 @@ export async function getGroupRole(
   return row?.role ?? null;
 }
 
+export async function getUserProjectRole(
+  db: Database,
+  project: Pick<Project, "id" | "groupId">,
+  accountUser: { id: string; isAdmin: boolean }
+): Promise<Role | null> {
+  if (accountUser.isAdmin) return "owner";
+  const [direct, inherited] = await Promise.all([
+    db
+      .select({ role: projectMembers.role })
+      .from(projectMembers)
+      .where(
+        and(
+          eq(projectMembers.projectId, project.id),
+          eq(projectMembers.userId, accountUser.id)
+        )
+      )
+      .limit(1),
+    db
+      .select({ role: groupMembers.role })
+      .from(groupMembers)
+      .where(
+        and(
+          eq(groupMembers.groupId, project.groupId),
+          eq(groupMembers.userId, accountUser.id)
+        )
+      )
+      .limit(1),
+  ]);
+  return effectiveRole({
+    projectRole: direct[0]?.role ?? null,
+    groupRole: inherited[0]?.role ?? null,
+    isAdmin: false,
+  });
+}
+
 export async function getProjectRole(
   db: Database,
   project: Project,

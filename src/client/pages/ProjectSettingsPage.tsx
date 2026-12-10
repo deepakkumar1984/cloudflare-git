@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api, errorMessage } from "@/lib/api";
-import { useProjectImport } from "@/lib/queries";
+import { useProjectImport, useRepository } from "@/lib/queries";
 import { GIT_PROVIDER_LABELS } from "@shared/constants";
 import type { ProjectImportSummary } from "@/lib/types";
 import { useProjectContext } from "./ProjectLayout";
@@ -33,6 +33,8 @@ export function ProjectSettingsPage() {
   const queryClient = useQueryClient();
   const project = data.project;
   const projectImport = useProjectImport(groupSlug, projectSlug);
+  const repository = useRepository(groupSlug, projectSlug);
+  const branches = repository.data?.branches ?? [];
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description);
   const [visibility, setVisibility] = useState<"private" | "internal">(
@@ -257,15 +259,36 @@ export function ProjectSettingsPage() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="default-branch">Default branch</Label>
-                <div className="relative">
-                  <GitBranch className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
-                  <Input
-                    id="default-branch"
-                    value={defaultBranch}
-                    onChange={(event) => setDefaultBranch(event.target.value)}
-                    className="pl-8 font-mono text-[13px]"
-                  />
-                </div>
+                {branches.length > 0 ? (
+                  <div className="relative">
+                    <GitBranch className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+                    <select
+                      id="default-branch"
+                      value={defaultBranch}
+                      onChange={(event) => setDefaultBranch(event.target.value)}
+                      className="h-9 w-full rounded-md border border-line bg-surface pl-8 pr-3 font-mono text-[13px]"
+                    >
+                      {!branches.some((b) => b.name === defaultBranch) ? (
+                        <option value={defaultBranch}>{defaultBranch}</option>
+                      ) : null}
+                      {branches.map((branch) => (
+                        <option key={branch.name} value={branch.name}>
+                          {branch.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="relative">
+                    <GitBranch className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+                    <Input
+                      id="default-branch"
+                      value={defaultBranch}
+                      onChange={(event) => setDefaultBranch(event.target.value)}
+                      className="pl-8 font-mono text-[13px]"
+                    />
+                  </div>
+                )}
               </div>
             </div>
             <div className="flex justify-end">

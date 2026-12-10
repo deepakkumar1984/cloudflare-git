@@ -2,7 +2,9 @@ import { useMutation } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowRight,
+  FileDiff,
   GitBranch,
+  GitCommit,
   GitPullRequest,
   Loader2,
   Users,
@@ -15,19 +17,25 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { toast } from "sonner";
+import { DiffBrowser } from "@/components/DiffBrowser";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { api, errorMessage } from "@/lib/api";
+import { api, errorMessage, qs } from "@/lib/api";
 import {
   useMe,
   useMilestones,
   useProjectMembers,
   useRepository,
+  useRepositoryCompare,
 } from "@/lib/queries";
-import type { MergeRequestResponse } from "@/lib/types";
+import type {
+  MergeRequestPatchResponse,
+  MergeRequestResponse,
+} from "@/lib/types";
+import { cn, relativeTime } from "@/lib/utils";
 import { useProjectContext } from "./ProjectLayout";
 
 export function NewMergeRequestPage() {
@@ -55,6 +63,9 @@ export function NewMergeRequestPage() {
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [milestoneId, setMilestoneId] = useState("");
   const [draft, setDraft] = useState(false);
+  const [previewTab, setPreviewTab] = useState<"changes" | "commits">(
+    "changes"
+  );
 
   useEffect(() => {
     if (sourceBranch) return;
@@ -124,6 +135,19 @@ export function NewMergeRequestPage() {
   );
   const targetAvailable = branches.some(
     (branch) => branch.name === targetBranch
+  );
+  const compare = useRepositoryCompare(
+    groupSlug,
+    projectSlug,
+    targetBranch,
+    sourceBranch,
+    Boolean(
+      sourceAvailable &&
+      targetAvailable &&
+      sourceBranch &&
+      targetBranch &&
+      sourceBranch !== targetBranch
+    )
   );
 
   return (
@@ -360,7 +384,7 @@ export function NewMergeRequestPage() {
 
           <div className="flex items-center justify-between border-t border-line bg-canvas/30 px-5 py-3">
             <p className="hidden text-[11px] text-faint sm:block">
-              Markdown · Reviews are advisory in this milestone.
+              Markdown supported
             </p>
             <div className="flex w-full justify-end gap-2 sm:w-auto">
               <Button asChild variant="ghost" size="sm">
@@ -388,6 +412,133 @@ export function NewMergeRequestPage() {
           </div>
         </form>
       )}
+
+      {sourceAvailable &&
+      targetAvailable &&
+      sourceBranch &&
+      targetBranch &&
+      sourceBranch !== targetBranch ? (
+        <section className="space-y-4 pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line">
+            <div className="flex gap-1">
+              {(
+                [
+                  ["changes", "Changes", FileDiff, compare.data?.files.length],
+                  [
+                    "commits",
+                    "Commits",
+                    GitCommit,
+                    compare.data?.commits.length,
+                  ],
+                ] as const
+              ).map(([value, label, Icon, count]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setPreviewTab(value)}
+                  className={cn(
+                    "relative flex h-10 items-center gap-1.5 px-3 text-[12px] font-medium text-muted transition-colors hover:text-ink",
+                    previewTab === value &&
+                      "text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-accent"
+                  )}
+                >
+                  <Icon className="size-3.5" />
+                  {label}
+                  {typeof count === "number" ? (
+                    <span className="font-mono text-[10px] tabular-nums text-faint">
+                      {count}
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+            <span className="pb-2 font-mono text-[11px] text-faint">
+              {sourceBranch} → {targetBranch}
+            </span>
+          </div>
+
+          {previewTab === "changes" ? (
+            <DiffBrowser
+              files={compare.data?.files ?? []}
+              isLoading={compare.isLoading}
+              error={compare.error}
+              truncated={compare.data?.truncated}
+              baseOutdated={compare.data?.baseOutdated}
+              emptyTitle="No changed files"
+              emptyDescription="The selected source branch has no file differences against the target."
+              viewFileRef={compare.data?.headSha}
+              projectBasePath={base}
+              patchQueryKey={(file) => [
+                "repository",
+                groupSlug,
+                projectSlug,
+                "compare",
+                targetBranch,
+                sourceBranch,
+                "patch",
+                file.path,
+                file.oldPath,
+              ]}
+              fetchPatch={(file) =>
+                api.get<MergeRequestPatchResponse>(
+                  `${apiBase}/repository/compare/file${qs({
+                    base: targetBranch,
+                    head: sourceBranch,
+                    path: file.path,
+                    oldPath:
+                      file.oldPath && file.oldPath !== file.path
+                        ? file.oldPath
+                        : undefined,
+                  })}`
+                )
+              }
+            />
+          ) : (
+            <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+              {compare.isLoading ? (
+                <div className="divide-y divide-line">
+                  {[1, 2].map((key) => (
+                    <div key={key} className="h-14 bg-elevated/60" />
+                  ))}
+                </div>
+              ) : (compare.data?.commits.length ?? 0) === 0 ? (
+                <p className="px-5 py-10 text-center text-[13px] text-muted">
+                  No commits ahead of {targetBranch}.
+                </p>
+              ) : (
+                <div className="divide-y divide-line">
+                  {compare.data?.commits.map((commit) => (
+                    <div
+                      key={commit.hash}
+                      className="flex items-start gap-3 px-4 py-3"
+                    >
+                      <GitCommit className="mt-0.5 size-4 shrink-0 text-faint" />
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          to={`${base}/repository/commits/${commit.hash}`}
+                          className="line-clamp-1 text-[13px] font-medium text-ink hover:text-accent"
+                        >
+                          {commit.message.split("\n")[0]}
+                        </Link>
+                        <p className="mt-0.5 text-[11px] text-faint">
+                          {commit.author.name} ·{" "}
+                          {relativeTime(commit.committedAt)}
+                        </p>
+                      </div>
+                      <Link
+                        to={`${base}/repository/commits/${commit.hash}`}
+                        className="shrink-0 rounded-md border border-line px-2 py-1 font-mono text-[10px] text-muted hover:text-ink"
+                      >
+                        {commit.hash.slice(0, 8)}
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      ) : null}
     </div>
   );
 }

@@ -4,6 +4,8 @@ import { auditEvents, events } from "@db/schema";
 
 const CODE_METADATA_FIELDS: Record<string, readonly string[]> = {
   push: ["ref", "before", "after", "repo", "unverifiedAuthor"],
+  "branch.created": ["branch", "from", "sha"],
+  "branch.deleted": ["branch", "sha"],
   "project.imported": ["externalRepo", "branch"],
   "project.reimported": ["externalRepo", "branch"],
   "project.import_failed": ["externalRepo", "error"],
@@ -83,12 +85,15 @@ export type EventAction =
   | "mr.closed"
   | "mr.reopened"
   | "mr.merged"
+  | "mr.deleted"
   | "mr.approved"
   | "mr.comment"
   | "mr.review_requested"
   | "release.created"
   | "release.updated"
   | "release.deleted"
+  | "branch.created"
+  | "branch.deleted"
   | "push";
 
 export async function recordEvent(

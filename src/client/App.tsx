@@ -27,8 +27,10 @@ import { ProjectMembersPage } from "@/pages/ProjectMembersPage";
 import { ProjectOverviewPage } from "@/pages/ProjectOverviewPage";
 import { ProjectSettingsPage } from "@/pages/ProjectSettingsPage";
 import { RepositoryBlobPage } from "@/pages/RepositoryBlobPage";
+import { RepositoryBranchesPage } from "@/pages/RepositoryBranchesPage";
 import { RepositoryCommitPage } from "@/pages/RepositoryCommitPage";
 import { RepositoryCommitsPage } from "@/pages/RepositoryCommitsPage";
+import { RepositoryComparePage } from "@/pages/RepositoryComparePage";
 import { ReleasesPage } from "@/pages/ReleasesPage";
 import { RepositoryPage } from "@/pages/RepositoryPage";
 import { SearchPage } from "@/pages/SearchPage";
@@ -104,6 +106,14 @@ export function App() {
             >
               <Route index element={<ProjectOverviewPage />} />
               <Route path="repository" element={<RepositoryPage />} />
+              <Route
+                path="repository/branches"
+                element={<RepositoryBranchesPage />}
+              />
+              <Route
+                path="repository/compare"
+                element={<RepositoryComparePage />}
+              />
               <Route path="repository/blob" element={<RepositoryBlobPage />} />
               <Route
                 path="repository/commits"

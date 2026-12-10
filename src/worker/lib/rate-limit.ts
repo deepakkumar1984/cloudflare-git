@@ -1,10 +1,43 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Database } from "@db/client";
 import { rateLimit } from "@db/schema";
 
 export interface RateLimitDecision {
   allowed: boolean;
   retryAfterSeconds: number;
+}
+
+/**
+ * Read-only check against the shared D1 fixed-window limiter. Useful when only
+ * failed attempts should consume quota, without doing expensive work while a
+ * key is already throttled.
+ */
+export async function checkRateLimit(
+  db: Database,
+  key: string,
+  limit: number,
+  windowMs: number
+): Promise<RateLimitDecision> {
+  const now = Date.now();
+  const storedKey = `app:${key}`;
+  const [row] = await db
+    .select({
+      count: rateLimit.count,
+      lastRequest: rateLimit.lastRequest,
+    })
+    .from(rateLimit)
+    .where(eq(rateLimit.key, storedKey))
+    .limit(1);
+  if (!row || now - row.lastRequest >= windowMs || row.count < limit) {
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+  return {
+    allowed: false,
+    retryAfterSeconds: Math.max(
+      1,
+      Math.ceil((row.lastRequest + windowMs - now) / 1_000)
+    ),
+  };
 }
 
 /**

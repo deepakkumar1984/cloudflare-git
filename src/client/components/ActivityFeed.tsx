@@ -28,6 +28,24 @@ function activityMeta(activity: DashboardActivity): {
         label: "pushed commits",
         to: projectBase ? `${projectBase}/repository/commits` : null,
       };
+    case "branch.created":
+      return {
+        icon: GitBranch,
+        label:
+          typeof activity.metadata.branch === "string"
+            ? `created branch ${activity.metadata.branch}`
+            : "created a branch",
+        to: projectBase ? `${projectBase}/repository/branches` : null,
+      };
+    case "branch.deleted":
+      return {
+        icon: GitBranch,
+        label:
+          typeof activity.metadata.branch === "string"
+            ? `deleted branch ${activity.metadata.branch}`
+            : "deleted a branch",
+        to: projectBase ? `${projectBase}/repository/branches` : null,
+      };
     case "issue.opened":
     case "issue.closed":
     case "issue.reopened":
@@ -53,6 +71,7 @@ function activityMeta(activity: DashboardActivity): {
     case "mr.approved":
     case "mr.reopened":
     case "mr.updated":
+    case "mr.deleted":
     case "mr.comment":
       return {
         icon: activity.action === "mr.comment" ? MessageSquare : GitPullRequest,
@@ -69,11 +88,17 @@ function activityMeta(activity: DashboardActivity): {
                     ? "reopened a merge request"
                     : activity.action === "mr.updated"
                       ? "updated a merge request"
-                      : "closed a merge request",
+                      : activity.action === "mr.deleted"
+                        ? "deleted a merge request"
+                        : "closed a merge request",
         to:
-          projectBase && activity.targetIid
-            ? `${projectBase}/merge_requests/${activity.targetIid}`
-            : null,
+          activity.action === "mr.deleted"
+            ? projectBase
+              ? `${projectBase}/merge_requests`
+              : null
+            : projectBase && activity.targetIid
+              ? `${projectBase}/merge_requests/${activity.targetIid}`
+              : null,
       };
     case "release.created":
     case "release.updated":

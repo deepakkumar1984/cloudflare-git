@@ -133,15 +133,21 @@ export interface DiffFile {
 export async function listChangedFiles(
   storage: GitStorage,
   project: Project,
-  baseSha: string,
+  baseSha: string | null,
   headSha: string
 ): Promise<{ files: DiffFile[]; truncated: boolean }> {
-  if (baseSha === headSha) return { files: [], truncated: false };
+  if (baseSha && baseSha === headSha) return { files: [], truncated: false };
   return storage.withRepository(project.artifactsRepoName, async (repo) => {
-    const base = await readCommitTree(repo, baseSha);
     const head = await readCommitTree(repo, headSha);
     const [baseFlat, headFlat] = await Promise.all([
-      flattenTree(repo, base.treeHash),
+      baseSha
+        ? readCommitTree(repo, baseSha).then((base) =>
+            flattenTree(repo, base.treeHash)
+          )
+        : Promise.resolve<FlatTree>({
+            entries: new Map(),
+            truncated: false,
+          }),
       flattenTree(repo, head.treeHash),
     ]);
 
@@ -262,15 +268,18 @@ export interface FilePatch {
 export async function getFilePatch(
   storage: GitStorage,
   project: Project,
-  baseSha: string,
+  baseSha: string | null,
   headSha: string,
   path: string,
   oldPath?: string
 ): Promise<FilePatch> {
   return storage.withRepository(project.artifactsRepoName, async (repo) => {
-    const base = await readCommitTree(repo, baseSha);
     const head = await readCommitTree(repo, headSha);
-    const oldEntry = await findEntry(repo, base.treeHash, oldPath ?? path);
+    const oldEntry = baseSha
+      ? await readCommitTree(repo, baseSha).then((base) =>
+          findEntry(repo, base.treeHash, oldPath ?? path)
+        )
+      : null;
     const newEntry = await findEntry(repo, head.treeHash, path);
 
     const status: FilePatch["status"] = !oldEntry

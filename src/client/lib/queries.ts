@@ -25,8 +25,11 @@ import type {
   ProviderConnectionsResponse,
   ProviderRepositoriesResponse,
   RepositoryBlob,
+  RepositoryBranchesResponse,
   RepositoryCommit,
+  RepositoryCommitDiffResponse,
   RepositoryCommitList,
+  RepositoryCompareResponse,
   RepositoryReadme,
   RepositorySummary,
   RepositoryTagsResponse,
@@ -144,6 +147,127 @@ export function useRepository(groupSlug: string, projectSlug: string) {
         `/groups/${groupSlug}/projects/${projectSlug}/repository`
       ),
     enabled: Boolean(groupSlug && projectSlug),
+  });
+}
+
+export function useRepositoryBranches(
+  groupSlug: string,
+  projectSlug: string,
+  enabled = true
+) {
+  return useQuery({
+    queryKey: ["repository", groupSlug, projectSlug, "branches"],
+    queryFn: () =>
+      api.get<RepositoryBranchesResponse>(
+        `/groups/${groupSlug}/projects/${projectSlug}/repository/branches`
+      ),
+    enabled: Boolean(groupSlug && projectSlug && enabled),
+  });
+}
+
+export function useRepositoryCommitDiff(
+  groupSlug: string,
+  projectSlug: string,
+  sha: string,
+  enabled = true
+) {
+  return useQuery({
+    queryKey: ["repository", groupSlug, projectSlug, "commit", sha, "diff"],
+    queryFn: () =>
+      api.get<RepositoryCommitDiffResponse>(
+        `/groups/${groupSlug}/projects/${projectSlug}/repository/commits/${sha}/diff`
+      ),
+    enabled: Boolean(groupSlug && projectSlug && sha && enabled),
+  });
+}
+
+export function useRepositoryCommitPatch(
+  groupSlug: string,
+  projectSlug: string,
+  sha: string,
+  file: MergeRequestChangedFile | null
+) {
+  return useQuery({
+    queryKey: [
+      "repository",
+      groupSlug,
+      projectSlug,
+      "commit",
+      sha,
+      "patch",
+      file?.path,
+      file?.oldPath,
+    ],
+    queryFn: () =>
+      api.get<MergeRequestPatchResponse>(
+        `/groups/${groupSlug}/projects/${projectSlug}/repository/commits/${sha}/diff/file${qs(
+          {
+            path: file?.path,
+            oldPath:
+              file?.oldPath && file.oldPath !== file.path
+                ? file.oldPath
+                : undefined,
+          }
+        )}`
+      ),
+    enabled: Boolean(groupSlug && projectSlug && sha && file),
+  });
+}
+
+export function useRepositoryCompare(
+  groupSlug: string,
+  projectSlug: string,
+  base: string,
+  head: string,
+  enabled = true
+) {
+  return useQuery({
+    queryKey: ["repository", groupSlug, projectSlug, "compare", base, head],
+    queryFn: () =>
+      api.get<RepositoryCompareResponse>(
+        `/groups/${groupSlug}/projects/${projectSlug}/repository/compare${qs({
+          base,
+          head,
+        })}`
+      ),
+    enabled: Boolean(groupSlug && projectSlug && base && head && enabled),
+  });
+}
+
+export function useRepositoryComparePatch(
+  groupSlug: string,
+  projectSlug: string,
+  base: string,
+  head: string,
+  file: MergeRequestChangedFile | null
+) {
+  return useQuery({
+    queryKey: [
+      "repository",
+      groupSlug,
+      projectSlug,
+      "compare",
+      base,
+      head,
+      "patch",
+      file?.path,
+      file?.oldPath,
+    ],
+    queryFn: () =>
+      api.get<MergeRequestPatchResponse>(
+        `/groups/${groupSlug}/projects/${projectSlug}/repository/compare/file${qs(
+          {
+            base,
+            head,
+            path: file?.path,
+            oldPath:
+              file?.oldPath && file.oldPath !== file.path
+                ? file.oldPath
+                : undefined,
+          }
+        )}`
+      ),
+    enabled: Boolean(groupSlug && projectSlug && base && head && file),
   });
 }
 

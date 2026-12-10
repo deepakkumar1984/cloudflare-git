@@ -114,35 +114,78 @@ projectRoutes.get(
     const role = c.get("role");
     const db = c.get("db");
 
-    const [[issueCount], [mrCount], [branchCount], latestImport] =
-      await Promise.all([
-        db
-          .select({ value: count() })
-          .from(issues)
-          .where(
-            and(eq(issues.projectId, project.id), eq(issues.state, "opened"))
-          ),
-        db
-          .select({ value: count() })
-          .from(mergeRequests)
-          .where(
-            and(
-              eq(mergeRequests.projectId, project.id),
-              eq(mergeRequests.state, "opened")
-            )
-          ),
-        db
-          .select({ value: count() })
-          .from(gitRefs)
-          .where(
-            and(
-              eq(gitRefs.projectId, project.id),
-              eq(gitRefs.refType, "branch"),
-              isNull(gitRefs.deletedAt)
-            )
-          ),
-        latestProjectImport(db, project.id),
-      ]);
+    const [
+      [issueCount],
+      [mrCount],
+      [branchCount],
+      latestImport,
+      [creatorRow],
+      groupOwnerRows,
+      directOwnerRows,
+    ] = await Promise.all([
+      db
+        .select({ value: count() })
+        .from(issues)
+        .where(
+          and(eq(issues.projectId, project.id), eq(issues.state, "opened"))
+        ),
+      db
+        .select({ value: count() })
+        .from(mergeRequests)
+        .where(
+          and(
+            eq(mergeRequests.projectId, project.id),
+            eq(mergeRequests.state, "opened")
+          )
+        ),
+      db
+        .select({ value: count() })
+        .from(gitRefs)
+        .where(
+          and(
+            eq(gitRefs.projectId, project.id),
+            eq(gitRefs.refType, "branch"),
+            isNull(gitRefs.deletedAt)
+          )
+        ),
+      latestProjectImport(db, project.id),
+      db.select().from(user).where(eq(user.id, project.createdBy)).limit(1),
+      db
+        .select({ person: user })
+        .from(groupMembers)
+        .innerJoin(user, eq(groupMembers.userId, user.id))
+        .where(
+          and(
+            eq(groupMembers.groupId, project.groupId),
+            eq(groupMembers.role, "owner")
+          )
+        ),
+      db
+        .select({ person: user })
+        .from(projectMembers)
+        .innerJoin(user, eq(projectMembers.userId, user.id))
+        .where(
+          and(
+            eq(projectMembers.projectId, project.id),
+            eq(projectMembers.role, "owner")
+          )
+        ),
+    ]);
+
+    const ownersMap = new Map<string, ReturnType<typeof memberUser>>();
+    for (const row of [...directOwnerRows, ...groupOwnerRows]) {
+      if (!ownersMap.has(row.person.id)) {
+        ownersMap.set(row.person.id, memberUser(row.person, false));
+      }
+    }
+    const creator = creatorRow ? memberUser(creatorRow, false) : null;
+    if (creator && ownersMap.size === 0) {
+      ownersMap.set(creator.id, creator);
+    }
+    const owners = [...ownersMap.values()].sort((a, b) =>
+      (a.name || "").localeCompare(b.name || "")
+    );
+    const owner = creator ?? owners[0] ?? null;
 
     return c.json({
       group: {
@@ -162,6 +205,8 @@ projectRoutes.get(
         openIssues: issueCount?.value ?? 0,
         openMergeRequests: mrCount?.value ?? 0,
         branches: branchCount?.value ?? 0,
+        owner,
+        owners,
       },
       canManageSettings: canManageProjectSettings(role),
       canManageMembers: canManageProjectMembers(role),

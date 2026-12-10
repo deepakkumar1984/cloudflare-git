@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, GitBranch } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { RepositorySubNav } from "@/components/RepositorySubNav";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useRepository, useRepositoryCommits } from "@/lib/queries";
@@ -62,6 +63,13 @@ export function RepositoryCommitsPage() {
 
   return (
     <div className="space-y-4">
+      <RepositorySubNav
+        groupSlug={groupSlug}
+        projectSlug={projectSlug}
+        branchCount={summary.data?.branches.length}
+        currentRef={ref}
+      />
+
       <div className="flex flex-col justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-card sm:flex-row sm:items-center">
         <div className="flex items-center gap-2">
           <GitBranch className="size-3.5 text-faint" />

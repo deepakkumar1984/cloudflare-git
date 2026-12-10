@@ -1,24 +1,48 @@
-import { ArrowLeft, GitCommitHorizontal, GitMerge } from "lucide-react";
+import { ArrowLeft, Folder, GitCommitHorizontal, GitMerge } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
+import { DiffBrowser } from "@/components/DiffBrowser";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { api, qs } from "@/lib/api";
+import { useRepositoryCommit, useRepositoryCommitDiff } from "@/lib/queries";
+import type { MergeRequestPatchResponse } from "@/lib/types";
 import { dateTime } from "@/lib/utils";
-import { useRepositoryCommit } from "@/lib/queries";
 import { useProjectContext } from "./ProjectLayout";
 
 export function RepositoryCommitPage() {
   const { groupSlug = "", projectSlug = "", sha = "" } = useParams();
   const context = useProjectContext();
+  const base = `/groups/${groupSlug}/${projectSlug}`;
+  const apiBase = `/groups/${groupSlug}/projects/${projectSlug}`;
   const commit = useRepositoryCommit(groupSlug, projectSlug, sha);
+  const diff = useRepositoryCommitDiff(
+    groupSlug,
+    projectSlug,
+    sha,
+    Boolean(commit.data)
+  );
 
   return (
     <div className="space-y-4">
-      <Link
-        to={`/groups/${groupSlug}/${projectSlug}/repository/commits`}
-        className="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted hover:text-ink"
-      >
-        <ArrowLeft className="size-3.5" />
-        Commit history
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link
+          to={`${base}/repository/commits`}
+          className="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted hover:text-ink"
+        >
+          <ArrowLeft className="size-3.5" />
+          Commit history
+        </Link>
+        {commit.data ? (
+          <Button asChild variant="secondary" size="sm">
+            <Link
+              to={`${base}/repository?ref=${encodeURIComponent(commit.data.commit.hash)}`}
+            >
+              <Folder className="size-3.5" />
+              Browse files
+            </Link>
+          </Button>
+        ) : null}
+      </div>
 
       {commit.isLoading ? (
         <div className="h-72 rounded-xl bg-elevated" />
@@ -70,7 +94,7 @@ export function RepositoryCommitPage() {
                   {commit.data.commit.parents.map((parent) => (
                     <Link
                       key={parent}
-                      to={`/groups/${groupSlug}/${projectSlug}/repository/commits/${parent}`}
+                      to={`${base}/repository/commits/${parent}`}
                       className="block truncate font-mono text-[11px] text-accent hover:underline"
                     >
                       {parent}
@@ -93,10 +117,48 @@ export function RepositoryCommitPage() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-line bg-canvas/50 p-4 text-[12px] leading-6 text-muted">
-            Diffs for individual commits are not enabled in this milestone. Open
-            a merge request or compare branches from the command line.
-          </div>
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-ink">Changeset</h2>
+              {diff.data ? (
+                <span className="font-mono text-xs tabular-nums text-faint">
+                  {diff.data.files.length} file
+                  {diff.data.files.length === 1 ? "" : "s"}
+                </span>
+              ) : null}
+            </div>
+            <DiffBrowser
+              files={diff.data?.files ?? []}
+              isLoading={diff.isLoading}
+              error={diff.error}
+              truncated={diff.data?.truncated}
+              emptyTitle="No changed files"
+              emptyDescription="This commit has no file changes compared to its parent."
+              viewFileRef={commit.data.commit.hash}
+              projectBasePath={base}
+              patchQueryKey={(file) => [
+                "repository",
+                groupSlug,
+                projectSlug,
+                "commit",
+                sha,
+                "patch",
+                file.path,
+                file.oldPath,
+              ]}
+              fetchPatch={(file) =>
+                api.get<MergeRequestPatchResponse>(
+                  `${apiBase}/repository/commits/${sha}/diff/file${qs({
+                    path: file.path,
+                    oldPath:
+                      file.oldPath && file.oldPath !== file.path
+                        ? file.oldPath
+                        : undefined,
+                  })}`
+                )
+              }
+            />
+          </section>
         </>
       )}
     </div>

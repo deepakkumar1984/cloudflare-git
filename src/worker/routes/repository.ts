@@ -3,19 +3,36 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { gitRefs, projects } from "@db/schema";
 import { configuredAppName } from "@shared/constants";
+import {
+  canCreateBranch,
+  canDeleteBranch,
+  canManageProjectSettings,
+} from "@shared/permissions";
+import { branchCreateSchema } from "@shared/schemas";
 import { getFakeGitStorage } from "@worker/artifacts/fake-storage";
 import { getGitStorage } from "@worker/artifacts";
 import type { AppEnv } from "@worker/env";
-import { assertRole, loadProject } from "@worker/services/access";
+import {
+  assertAuthenticated,
+  assertProjectWritable,
+  assertRole,
+  loadProject,
+} from "@worker/services/access";
 import { recordEvent } from "@worker/services/events";
 import {
   publicGitRemote,
   resolveAppOrigin,
 } from "@worker/services/public-remote";
 import {
+  compareFilePatch,
+  compareRefs,
+  createBranch,
+  deleteBranch,
   getBlob,
   getBranches,
   getCommitDetail,
+  getCommitDiff,
+  getCommitFilePatch,
   getCommits,
   getRawFile,
   getReadme,
@@ -26,7 +43,14 @@ import {
   upsertCommits,
 } from "@worker/services/repository";
 import { updateOpenMrsForSourcePush } from "@worker/services/merge-detection";
-import { conflict, notFound, readQuery } from "@worker/lib/errors";
+import {
+  badRequest,
+  conflict,
+  forbidden,
+  notFound,
+  readJson,
+  readQuery,
+} from "@worker/lib/errors";
 
 export const repositoryRoutes = new Hono<AppEnv>();
 
@@ -39,6 +63,25 @@ const commitListQuery = z.object({
   ref: z.string().trim().max(255).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional().default(50),
   offset: z.coerce.number().int().min(0).max(100_000).optional().default(0),
+});
+
+const diffFileQuery = z.object({
+  path: z.string().min(1).max(4096),
+  oldPath: z.string().max(4096).optional(),
+});
+
+const compareQuery = z.object({
+  base: z.string().trim().min(1).max(255),
+  head: z.string().trim().min(1).max(255),
+});
+
+const compareFileQuery = compareQuery.extend({
+  path: z.string().min(1).max(4096),
+  oldPath: z.string().max(4096).optional(),
+});
+
+const deleteBranchQuery = z.object({
+  name: z.string().trim().min(1).max(255),
 });
 
 function requireReady(project: AppEnv["Variables"]["project"]): void {
@@ -57,7 +100,7 @@ repositoryRoutes.get(
     const db = c.get("db");
     const branches =
       project.provisioningState === "ready"
-        ? await getBranches(db, project)
+        ? await getBranches(db, project, getGitStorage(c.env))
         : [];
     return c.json({
       defaultBranch: project.defaultBranch,
@@ -79,11 +122,99 @@ repositoryRoutes.get(
   async (c) => {
     assertRole(c, "reporter");
     const project = c.get("project");
+    const role = c.get("role");
+    const archived = Boolean(project.archivedAt || c.get("group").archivedAt);
+    const permissions = {
+      canWrite: canCreateBranch(role) && !archived,
+      canDelete: canDeleteBranch(role) && !archived,
+      canManageSettings: canManageProjectSettings(role) && !archived,
+    };
     if (project.provisioningState !== "ready") {
-      return c.json({ branches: [], defaultBranch: project.defaultBranch });
+      return c.json({
+        branches: [],
+        defaultBranch: project.defaultBranch,
+        ...permissions,
+      });
     }
-    const branches = await getBranches(c.get("db"), project);
-    return c.json({ branches, defaultBranch: project.defaultBranch });
+    const branches = await getBranches(
+      c.get("db"),
+      project,
+      getGitStorage(c.env)
+    );
+    return c.json({
+      branches,
+      defaultBranch: project.defaultBranch,
+      ...permissions,
+    });
+  }
+);
+
+repositoryRoutes.post(
+  "/groups/:groupSlug/projects/:projectSlug/repository/branches",
+  loadProject,
+  async (c) => {
+    const session = assertAuthenticated(c);
+    if (!canCreateBranch(c.get("role"))) throw forbidden();
+    assertProjectWritable(c);
+    const project = c.get("project");
+    requireReady(project);
+    const input = await readJson(c, branchCreateSchema);
+    const branch = await createBranch(
+      c.get("db"),
+      getGitStorage(c.env),
+      project,
+      {
+        name: input.name,
+        fromRef: input.fromRef,
+        actorId: session.user.id,
+      }
+    );
+    return c.json({ branch }, 201);
+  }
+);
+
+repositoryRoutes.delete(
+  "/groups/:groupSlug/projects/:projectSlug/repository/branches",
+  loadProject,
+  async (c) => {
+    const session = assertAuthenticated(c);
+    if (!canDeleteBranch(c.get("role"))) throw forbidden();
+    assertProjectWritable(c);
+    const project = c.get("project");
+    requireReady(project);
+    const query = readQuery(c, deleteBranchQuery);
+    await deleteBranch(c.get("db"), getGitStorage(c.env), project, {
+      name: query.name,
+      actorId: session.user.id,
+      ipAddress: c.req.header("cf-connecting-ip"),
+    });
+    return c.body(null, 204);
+  }
+);
+
+repositoryRoutes.delete(
+  "/groups/:groupSlug/projects/:projectSlug/repository/branches/:branch{.+}",
+  loadProject,
+  async (c) => {
+    const session = assertAuthenticated(c);
+    if (!canDeleteBranch(c.get("role"))) throw forbidden();
+    assertProjectWritable(c);
+    const project = c.get("project");
+    requireReady(project);
+    const rawBranch = c.req.param("branch");
+    if (!rawBranch) throw badRequest("Branch name is required");
+    let branchName: string;
+    try {
+      branchName = decodeURIComponent(rawBranch);
+    } catch {
+      throw badRequest("Invalid branch name encoding");
+    }
+    await deleteBranch(c.get("db"), getGitStorage(c.env), project, {
+      name: branchName,
+      actorId: session.user.id,
+      ipAddress: c.req.header("cf-connecting-ip"),
+    });
+    return c.body(null, 204);
   }
 );
 
@@ -204,6 +335,87 @@ repositoryRoutes.get(
       getGitStorage(c.env),
       project,
       sha
+    );
+    return c.json(result);
+  }
+);
+
+repositoryRoutes.get(
+  "/groups/:groupSlug/projects/:projectSlug/repository/commits/:sha/diff",
+  loadProject,
+  async (c) => {
+    assertRole(c, "reporter");
+    const project = c.get("project");
+    requireReady(project);
+    const sha = c.req.param("sha");
+    if (!sha) throw notFound("Commit not found");
+    const result = await getCommitDiff(
+      c.get("db"),
+      getGitStorage(c.env),
+      project,
+      sha
+    );
+    return c.json(result);
+  }
+);
+
+repositoryRoutes.get(
+  "/groups/:groupSlug/projects/:projectSlug/repository/commits/:sha/diff/file",
+  loadProject,
+  async (c) => {
+    assertRole(c, "reporter");
+    const project = c.get("project");
+    requireReady(project);
+    const sha = c.req.param("sha");
+    if (!sha) throw notFound("Commit not found");
+    const query = readQuery(c, diffFileQuery);
+    const result = await getCommitFilePatch(
+      c.get("db"),
+      getGitStorage(c.env),
+      project,
+      sha,
+      query.path,
+      query.oldPath
+    );
+    return c.json(result);
+  }
+);
+
+repositoryRoutes.get(
+  "/groups/:groupSlug/projects/:projectSlug/repository/compare",
+  loadProject,
+  async (c) => {
+    assertRole(c, "reporter");
+    const project = c.get("project");
+    requireReady(project);
+    const query = readQuery(c, compareQuery);
+    const result = await compareRefs(
+      c.get("db"),
+      getGitStorage(c.env),
+      project,
+      query.base,
+      query.head
+    );
+    return c.json(result);
+  }
+);
+
+repositoryRoutes.get(
+  "/groups/:groupSlug/projects/:projectSlug/repository/compare/file",
+  loadProject,
+  async (c) => {
+    assertRole(c, "reporter");
+    const project = c.get("project");
+    requireReady(project);
+    const query = readQuery(c, compareFileQuery);
+    const result = await compareFilePatch(
+      c.get("db"),
+      getGitStorage(c.env),
+      project,
+      query.base,
+      query.head,
+      query.path,
+      query.oldPath
     );
     return c.json(result);
   }

@@ -87,7 +87,7 @@ export const projectUpdateSchema = z.object({
 
 export const gitProviderSchema = z.enum(GIT_PROVIDERS);
 
-const branchSchema = z
+export const branchSchema = z
   .string()
   .trim()
   .min(1)
@@ -96,13 +96,22 @@ const branchSchema = z
     (value) =>
       !value.startsWith("/") &&
       !value.endsWith("/") &&
+      !value.startsWith(".") &&
+      !value.endsWith(".") &&
+      !value.endsWith(".lock") &&
       !value.includes("..") &&
+      !value.includes("//") &&
       !value.includes("@{") &&
       !value.includes("\\") &&
       // oxlint-disable-next-line no-control-regex -- Git ref validation
       !/[\u0000-\u001f\u007f\s~^:?*[\]\\]/.test(value),
     "Invalid branch name"
   );
+
+export const branchCreateSchema = z.object({
+  name: branchSchema,
+  fromRef: z.string().trim().min(1).max(255).optional(),
+});
 
 const providerRepoPathSchema = z
   .string()
@@ -287,6 +296,12 @@ export const mergeRequestUpdateSchema = z.object({
 
 export const reviewerStateSchema = z.object({
   state: z.enum(["approved", "changes_requested"]),
+});
+
+export const mergeRequestMergeSchema = z.object({
+  strategy: z.enum(["merge_commit", "fast_forward"]).default("merge_commit"),
+  deleteSourceBranch: z.boolean().default(false),
+  commitMessage: z.string().trim().max(4_000).optional(),
 });
 
 export const boardMoveSchema = z.object({

@@ -83,6 +83,8 @@ export interface ProjectPageResponse {
     openIssues: number;
     openMergeRequests: number;
     branches: number;
+    owner?: MemberUser | null;
+    owners?: MemberUser[];
   };
   canManageSettings: boolean;
   canManageMembers: boolean;
@@ -233,12 +235,59 @@ export interface ProjectImportCreatedResponse {
 export interface RepositoryBranch {
   name: string;
   sha: string;
+  isDefault?: boolean;
   updatedAt: string;
   commit: {
     hash: string;
     message: string;
     author: { name: string; email: string };
     committedAt: string;
+  } | null;
+  owner?: {
+    id: string;
+    name: string;
+    username: string | null;
+    displayUsername: string | null;
+    image: string | null;
+  } | null;
+  mergeRequest?: {
+    iid: number;
+    title: string;
+    state: MergeRequestState;
+    draft: boolean;
+  } | null;
+}
+
+export interface RepositoryBranchesResponse {
+  branches: RepositoryBranch[];
+  defaultBranch: string;
+  canWrite: boolean;
+  canDelete: boolean;
+  canManageSettings: boolean;
+}
+
+export interface RepositoryCommitDiffResponse {
+  baseSha: string | null;
+  headSha: string;
+  files: MergeRequestChangedFile[];
+  truncated: boolean;
+}
+
+export interface RepositoryCompareResponse {
+  baseRef: string;
+  headRef: string;
+  baseSha: string;
+  headSha: string;
+  mergeBaseSha: string;
+  baseOutdated: boolean;
+  commits: MergeRequestCommit[];
+  files: MergeRequestChangedFile[];
+  truncated: boolean;
+  existingMr: {
+    iid: number;
+    title: string;
+    state: MergeRequestState;
+    draft: boolean;
   } | null;
 }
 
@@ -552,13 +601,17 @@ export interface MergeRequest {
   reviewers: MergeRequestReviewer[];
   approvalCount: number;
   canEdit: boolean;
+  canDelete?: boolean;
   canReview: boolean;
+  canMerge?: boolean;
   canMarkMerged: boolean;
+  canDeleteSourceBranch?: boolean;
   approvalFromViewer: boolean;
 }
 
 export interface MergeRequestResponse {
   mergeRequest: MergeRequest;
+  sourceBranchDeleted?: boolean;
 }
 
 export interface MergeRequestNote extends Note {}

@@ -12,6 +12,7 @@ import {
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
+  discussions,
   gitRefs,
   mergeRequestApprovals,
   mergeRequestAssignees,
@@ -19,6 +20,8 @@ import {
   mergeRequests,
   milestones,
   notes,
+  projects,
+  todos,
   user,
   type MergeRequest,
 } from "@db/schema";
@@ -27,12 +30,15 @@ import { likeContains } from "@shared/like";
 import {
   atLeast,
   canComment,
+  canDeleteBranch,
   canDeleteNote,
   canMarkMerged,
+  canMergeMergeRequest,
   canReview,
 } from "@shared/permissions";
 import {
   mergeRequestCreateSchema,
+  mergeRequestMergeSchema,
   mergeRequestUpdateSchema,
   noteCreateSchema,
   paginationSchema,
@@ -47,7 +53,7 @@ import {
   assertRole,
   loadProject,
 } from "@worker/services/access";
-import { recordEvent } from "@worker/services/events";
+import { recordAudit, recordEvent } from "@worker/services/events";
 import { createTodos, notifyMentions } from "@worker/services/todos";
 import { allocateIid } from "@worker/services/iid";
 import { assertAssignableUsers } from "@worker/services/members";
@@ -57,7 +63,12 @@ import {
   getFilePatch,
   listChangedFiles,
 } from "@worker/services/diff";
-import { resolveRefSha, validatePath } from "@worker/services/repository";
+import {
+  resolveRefSha,
+  toCommitInput,
+  upsertCommits,
+  validatePath,
+} from "@worker/services/repository";
 import {
   badRequest,
   conflict,
@@ -230,6 +241,8 @@ async function loadMrView(c: Context<AppEnv>, iid: number) {
     (ref) => ref.refName === `refs/heads/${row.mr.targetBranch}`
   );
   const isAuthor = row.mr.authorId === session?.user.id;
+  const archived = Boolean(project.archivedAt || c.get("group").archivedAt);
+  const sourceBranchExists = Boolean(sourceRef && !sourceRef.deletedAt);
   return {
     mergeRequest: {
       id: row.mr.id,
@@ -245,7 +258,7 @@ async function loadMrView(c: Context<AppEnv>, iid: number) {
       targetSha: row.mr.targetSha,
       sourceSha: sourceRef?.sha ?? row.mr.headSha,
       currentTargetSha: targetRef?.sha ?? row.mr.targetSha,
-      sourceBranchExists: Boolean(sourceRef && !sourceRef.deletedAt),
+      sourceBranchExists,
       mergeCommitSha: row.mr.mergeCommitSha,
       mergeDetection: row.mr.mergeDetection,
       mergedAt: row.mr.mergedAt,
@@ -258,8 +271,16 @@ async function loadMrView(c: Context<AppEnv>, iid: number) {
       reviewers: relations.reviewers,
       approvalCount: relations.approvalCount,
       canEdit: canEditMr(row.mr, session?.user.id, role),
+      canDelete: canEditMr(row.mr, session?.user.id, role) && !archived,
       canReview: canReview(role) && !isAuthor && row.mr.state === "opened",
+      canMerge:
+        canMergeMergeRequest(role) && row.mr.state === "opened" && !archived,
       canMarkMerged: canMarkMerged(role) && row.mr.state !== "merged",
+      canDeleteSourceBranch:
+        canDeleteBranch(role) &&
+        !archived &&
+        sourceBranchExists &&
+        row.mr.sourceBranch !== project.defaultBranch,
       approvalFromViewer: relations.reviewers.some(
         (reviewer) =>
           reviewer.id === session?.user.id && reviewer.state === "approved"
@@ -806,6 +827,260 @@ mergeRequestRoutes.post(
 );
 
 mergeRequestRoutes.post(
+  "/groups/:groupSlug/projects/:projectSlug/merge_requests/:iid/merge",
+  loadProject,
+  async (c) => {
+    const session = assertAuthenticated(c);
+    const iid = Number(c.req.param("iid"));
+    if (!Number.isInteger(iid) || iid < 1) {
+      throw notFound("Merge request not found");
+    }
+    const row = await getMrRow(c, iid);
+    if (!canMergeMergeRequest(c.get("role"))) throw forbidden();
+    assertProjectWritable(c);
+    const project = c.get("project");
+    if (project.provisioningState !== "ready") {
+      throw conflict("Repository is not ready");
+    }
+    if (row.mr.state === "merged") {
+      throw conflict("Merge request is already merged");
+    }
+    if (row.mr.state !== "opened") {
+      throw conflict("Only open merge requests can be merged");
+    }
+    if (row.mr.draft) {
+      throw conflict("Mark this merge request as ready before merging");
+    }
+
+    const rawText = await c.req.text();
+    let rawInput: unknown = {};
+    if (rawText.trim()) {
+      try {
+        rawInput = JSON.parse(rawText);
+      } catch {
+        throw badRequest("Request body must be valid JSON");
+      }
+    }
+    const parsed = mergeRequestMergeSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      throw badRequest("Invalid merge options", parsed.error.issues);
+    }
+    const input = parsed.data;
+
+    const db = c.get("db");
+    const storage = getGitStorage(c.env);
+    const refs = await db
+      .select()
+      .from(gitRefs)
+      .where(
+        and(
+          eq(gitRefs.projectId, project.id),
+          inArray(gitRefs.refName, [
+            `refs/heads/${row.mr.sourceBranch}`,
+            `refs/heads/${row.mr.targetBranch}`,
+          ])
+        )
+      );
+    const sourceRef = refs.find(
+      (ref) =>
+        ref.refName === `refs/heads/${row.mr.sourceBranch}` && !ref.deletedAt
+    );
+    const targetRef = refs.find(
+      (ref) =>
+        ref.refName === `refs/heads/${row.mr.targetBranch}` && !ref.deletedAt
+    );
+    const sourceSha = sourceRef?.sha ?? row.mr.headSha;
+    const targetSha = targetRef?.sha;
+    if (!sourceSha) throw conflict("Source branch commit is unavailable");
+    if (!targetSha) {
+      throw conflict(`Target branch "${row.mr.targetBranch}" does not exist`);
+    }
+
+    if (await isAncestor(db, storage, project, sourceSha, targetSha)) {
+      throw conflict(
+        "Source branch has no unmerged commits ahead of the target branch"
+      );
+    }
+
+    const base = await findMergeBase(storage, project, sourceSha, targetSha);
+    if (!base.found) {
+      throw conflict(
+        "No common ancestor found between source and target branches (this can happen with shallow depth-1 imports). Merge locally and push."
+      );
+    }
+
+    const defaultMessage = `Merge branch '${row.mr.sourceBranch}' into '${row.mr.targetBranch}' (!${row.mr.iid})\n\n${row.mr.title}`;
+    const merged = await storage.mergeBranches(project.artifactsRepoName, {
+      sourceSha,
+      targetBranch: row.mr.targetBranch,
+      targetSha,
+      baseSha: base.sha,
+      strategy: input.strategy,
+      message: input.commitMessage?.trim() || defaultMessage,
+      author: {
+        name: session.user.name || session.user.username || "User",
+        email: session.user.email || "user@localhost",
+      },
+    });
+
+    const now = new Date();
+    await upsertCommits(db, project.id, [toCommitInput(merged.commit)]);
+    await writeBatch(db, [
+      db
+        .update(gitRefs)
+        .set({
+          sha: merged.sha,
+          deletedAt: null,
+          lastEventAt: now,
+          updatedAt: now,
+        })
+        .where(eq(gitRefs.id, targetRef.id)),
+      db
+        .update(projects)
+        .set({ lastSyncedAt: now, updatedAt: now })
+        .where(eq(projects.id, project.id)),
+      db
+        .update(mergeRequests)
+        .set({
+          state: "merged",
+          baseSha: base.sha,
+          headSha: sourceSha,
+          targetSha,
+          mergeCommitSha: merged.sha,
+          mergeDetection: merged.detection,
+          mergedAt: now,
+          mergedById: session.user.id,
+          updatedAt: now,
+        })
+        .where(eq(mergeRequests.id, row.mr.id)),
+    ]);
+
+    let sourceBranchDeleted = false;
+    if (
+      input.deleteSourceBranch &&
+      sourceRef &&
+      row.mr.sourceBranch !== project.defaultBranch
+    ) {
+      try {
+        await storage.deleteRef(
+          project.artifactsRepoName,
+          sourceRef.refName,
+          sourceRef.sha
+        );
+        await db
+          .update(gitRefs)
+          .set({ deletedAt: now, lastEventAt: now, updatedAt: now })
+          .where(eq(gitRefs.id, sourceRef.id));
+        sourceBranchDeleted = true;
+        await recordEvent(db, {
+          projectId: project.id,
+          groupId: project.groupId,
+          actorId: session.user.id,
+          action: "branch.deleted",
+          targetType: "ref",
+          targetId: sourceRef.refName,
+          metadata: { branch: row.mr.sourceBranch, sha: sourceRef.sha },
+        });
+      } catch (error) {
+        console.warn("mr_merge_delete_source_branch_failed", error);
+      }
+    }
+
+    const noteBody = sourceBranchDeleted
+      ? `Merged into \`${row.mr.targetBranch}\` (${merged.sha.slice(0, 8)}) and deleted branch \`${row.mr.sourceBranch}\`.`
+      : `Merged into \`${row.mr.targetBranch}\` (${merged.sha.slice(0, 8)}).`;
+    await db.insert(notes).values({
+      projectId: project.id,
+      noteableType: "merge_request",
+      noteableId: row.mr.id,
+      authorId: session.user.id,
+      body: noteBody,
+      system: true,
+    });
+    await recordEvent(db, {
+      projectId: project.id,
+      groupId: project.groupId,
+      actorId: session.user.id,
+      action: "mr.merged",
+      targetType: "merge_request",
+      targetId: row.mr.id,
+      targetIid: row.mr.iid,
+      metadata: { detection: merged.detection, targetSha: merged.sha },
+    });
+
+    return c.json({
+      ...(await loadMrView(c, iid)),
+      sourceBranchDeleted,
+    });
+  }
+);
+
+mergeRequestRoutes.delete(
+  "/groups/:groupSlug/projects/:projectSlug/merge_requests/:iid",
+  loadProject,
+  async (c) => {
+    const session = assertAuthenticated(c);
+    const iid = Number(c.req.param("iid"));
+    if (!Number.isInteger(iid) || iid < 1) {
+      throw notFound("Merge request not found");
+    }
+    const row = await getMrRow(c, iid);
+    if (!canEditMr(row.mr, session.user.id, c.get("role"))) throw forbidden();
+    assertProjectWritable(c);
+    const db = c.get("db");
+    const project = c.get("project");
+
+    await writeBatch(db, [
+      db
+        .delete(notes)
+        .where(
+          and(
+            eq(notes.noteableType, "merge_request"),
+            eq(notes.noteableId, row.mr.id)
+          )
+        ),
+      db
+        .delete(discussions)
+        .where(
+          and(
+            eq(discussions.noteableType, "merge_request"),
+            eq(discussions.noteableId, row.mr.id)
+          )
+        ),
+      db
+        .delete(todos)
+        .where(
+          and(
+            eq(todos.targetType, "merge_request"),
+            eq(todos.targetId, row.mr.id)
+          )
+        ),
+      db.delete(mergeRequests).where(eq(mergeRequests.id, row.mr.id)),
+    ]);
+
+    await recordEvent(db, {
+      projectId: project.id,
+      groupId: project.groupId,
+      actorId: session.user.id,
+      action: "mr.deleted",
+      targetType: "merge_request",
+      targetId: row.mr.id,
+      targetIid: row.mr.iid,
+      metadata: { title: row.mr.title },
+    });
+    await recordAudit(db, {
+      actorId: session.user.id,
+      projectId: project.id,
+      action: "mr.deleted",
+      detail: { iid: row.mr.iid, title: row.mr.title },
+      ipAddress: c.req.header("cf-connecting-ip"),
+    });
+
+    return c.body(null, 204);
+  }
+);
+
+mergeRequestRoutes.post(
   "/groups/:groupSlug/projects/:projectSlug/merge_requests/:iid/mark_merged",
   loadProject,
   async (c) => {
@@ -937,6 +1212,7 @@ async function diffContext(c: Context<AppEnv>, iid: number) {
   const row = await getMrRow(c, iid);
   const project = c.get("project");
   const db = c.get("db");
+  const storage = getGitStorage(c.env);
   const refs = await db
     .select()
     .from(gitRefs)
@@ -950,16 +1226,51 @@ async function diffContext(c: Context<AppEnv>, iid: number) {
       )
     );
   const sourceRef = refs.find(
-    (ref) => ref.refName === `refs/heads/${row.mr.sourceBranch}`
+    (ref) =>
+      ref.refName === `refs/heads/${row.mr.sourceBranch}` && !ref.deletedAt
   );
   const targetRef = refs.find(
-    (ref) => ref.refName === `refs/heads/${row.mr.targetBranch}`
+    (ref) =>
+      ref.refName === `refs/heads/${row.mr.targetBranch}` && !ref.deletedAt
   );
+
+  // Merged MRs use their frozen base -> head (or merge commit first-parent)
+  // snapshot so the changeset remains visible after target moves or source is
+  // deleted.
+  if (row.mr.state === "merged") {
+    if (row.mr.baseSha && row.mr.headSha && row.mr.baseSha !== row.mr.headSha) {
+      return {
+        row,
+        source: row.mr.headSha,
+        target: row.mr.targetSha ?? row.mr.baseSha,
+        base: { sha: row.mr.baseSha, found: true },
+        storage,
+        sourceRef,
+        targetRef,
+      };
+    }
+    if (row.mr.mergeCommitSha) {
+      const mergeCommit = await storage
+        .readCommit(project.artifactsRepoName, row.mr.mergeCommitSha)
+        .catch(() => null);
+      if (mergeCommit && mergeCommit.parents[0]) {
+        return {
+          row,
+          source: mergeCommit.hash,
+          target: mergeCommit.parents[0],
+          base: { sha: mergeCommit.parents[0], found: true },
+          storage,
+          sourceRef,
+          targetRef,
+        };
+      }
+    }
+  }
+
   const source = sourceRef?.sha ?? row.mr.headSha;
   const target = targetRef?.sha ?? row.mr.targetSha;
   if (!source || !target)
     throw conflict("Branches are not available for diffing");
-  const storage = getGitStorage(c.env);
   const base = await findMergeBase(storage, project, source, target);
   return { row, source, target, base, storage, sourceRef, targetRef };
 }
@@ -1027,12 +1338,21 @@ mergeRequestRoutes.get(
     if (!Number.isInteger(iid) || iid < 1) {
       throw notFound("Merge request not found");
     }
-    const { row, base, storage, sourceRef } = await diffContext(c, iid);
-    if (!sourceRef || sourceRef.deletedAt) {
+    const { row, source, base, storage } = await diffContext(c, iid);
+    if (source === base.sha) {
       return c.json({ commits: [] });
     }
+    let logRef = source;
+    if (row.mr.state === "merged" && row.mr.mergeCommitSha === source) {
+      const mergeCommit = await storage
+        .readCommit(c.get("project").artifactsRepoName, source)
+        .catch(() => null);
+      if (mergeCommit && mergeCommit.parents.length >= 2) {
+        logRef = mergeCommit.parents[1]!;
+      }
+    }
     const log = await storage.log(c.get("project").artifactsRepoName, {
-      ref: row.mr.sourceBranch,
+      ref: logRef,
       limit: 100,
     });
     const baseIndex = log.findIndex((commit) => commit.hash === base.sha);

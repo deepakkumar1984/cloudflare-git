@@ -5,6 +5,7 @@ import {
   Clipboard,
   Check,
   GitBranch,
+  GitCompareArrows,
   GitFork,
   GitPullRequest,
   Loader2,
@@ -16,6 +17,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { ActivityFeed } from "@/components/ActivityFeed";
 import { Markdown } from "@/components/Markdown";
+import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -138,7 +140,7 @@ export function ProjectOverviewPage() {
           <Metric
             label="Branches"
             value={project.branches}
-            to={canReadGit ? `${base}/repository` : undefined}
+            to={canReadGit ? `${base}/repository/branches` : undefined}
           />
         </div>
 
@@ -154,11 +156,47 @@ export function ProjectOverviewPage() {
             <p className="text-sm leading-7 text-muted">
               {project.description || "No description has been added yet."}
             </p>
-            <dl className="grid gap-4 border-t border-line pt-4 text-[12px] sm:grid-cols-3">
+            <dl className="grid gap-4 border-t border-line pt-4 text-[12px] sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <dt className="text-faint">Owner</dt>
+                <dd className="mt-1 text-ink">
+                  {project.owner ? (
+                    <Link
+                      to={`${base}/members`}
+                      className="inline-flex items-center gap-1.5 hover:text-accent"
+                    >
+                      <Avatar
+                        name={project.owner.name}
+                        src={project.owner.image}
+                        className="size-5 text-[9px]"
+                      />
+                      <span className="truncate font-medium">
+                        {project.owner.name}
+                      </span>
+                      {(project.owners?.length ?? 0) > 1 ? (
+                        <span className="text-faint">
+                          +{(project.owners?.length ?? 1) - 1}
+                        </span>
+                      ) : null}
+                    </Link>
+                  ) : (
+                    <span className="text-muted">—</span>
+                  )}
+                </dd>
+              </div>
               <div>
                 <dt className="text-faint">Default branch</dt>
                 <dd className="mt-1 font-mono text-ink">
-                  {project.defaultBranch}
+                  {canReadGit ? (
+                    <Link
+                      to={`${base}/repository/branches`}
+                      className="hover:text-accent"
+                    >
+                      {project.defaultBranch}
+                    </Link>
+                  ) : (
+                    project.defaultBranch
+                  )}
                 </dd>
               </div>
               <div>
@@ -272,6 +310,17 @@ export function ProjectOverviewPage() {
                       </Link>
                     </Button>
                     <Button asChild variant="ghost" size="sm">
+                      <Link to={`${base}/repository/branches`}>
+                        Branches ({project.branches})
+                      </Link>
+                    </Button>
+                    <Button asChild variant="ghost" size="sm">
+                      <Link to={`${base}/repository/compare`}>
+                        <GitCompareArrows className="size-3.5" />
+                        Compare
+                      </Link>
+                    </Button>
+                    <Button asChild variant="ghost" size="sm">
                       <Link to={`${base}/repository/commits`}>
                         Commit history
                       </Link>
@@ -320,6 +369,16 @@ export function ProjectOverviewPage() {
                 label: "Issue board",
                 text: "Move cards across columns",
               },
+              ...(canReadGit
+                ? [
+                    {
+                      to: `${base}/repository/branches`,
+                      icon: GitBranch,
+                      label: "Branches",
+                      text: "View, compare, and manage branches",
+                    },
+                  ]
+                : []),
               {
                 to: `${base}/merge_requests`,
                 icon: GitPullRequest,
@@ -330,7 +389,7 @@ export function ProjectOverviewPage() {
                 to: `${base}/members`,
                 icon: Users,
                 label: "Members",
-                text: "See who has access",
+                text: "See owners and access",
               },
             ].map((action) => (
               <Link
@@ -352,15 +411,6 @@ export function ProjectOverviewPage() {
             ))}
           </CardContent>
         </Card>
-
-        <div className="rounded-xl border border-line bg-surface p-4">
-          <p className="mono-label">Artifacts limits</p>
-          <ul className="mt-2.5 space-y-1.5 font-mono text-xs tabular-nums text-muted">
-            <li>1 GB per repository</li>
-            <li>32 MiB per file</li>
-            <li>64 MiB per push</li>
-          </ul>
-        </div>
       </aside>
     </div>
   );

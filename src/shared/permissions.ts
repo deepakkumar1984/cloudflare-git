@@ -118,6 +118,18 @@ export function canMarkMerged(role: Role | null): boolean {
   return atLeast(role, "maintainer");
 }
 
+export function canMergeMergeRequest(role: Role | null): boolean {
+  return atLeast(role, "maintainer");
+}
+
+export function canCreateBranch(role: Role | null): boolean {
+  return atLeast(role, "developer");
+}
+
+export function canDeleteBranch(role: Role | null): boolean {
+  return atLeast(role, "developer");
+}
+
 export function canDeleteNote(role: Role | null, isAuthor: boolean): boolean {
   return atLeast(role, "maintainer") || (isAuthor && atLeast(role, "guest"));
 }
