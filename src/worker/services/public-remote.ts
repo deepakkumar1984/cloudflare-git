@@ -24,14 +24,17 @@ export function resolveAppOrigin(
 }
 
 /**
- * Artifacts remotes cannot use a custom domain: the remote is always served
- * from `<account>.artifacts.cloudflare.net`. When the app has a public origin,
- * present clone URLs on that origin instead; the Worker's Git proxy forwards
- * them to the Artifacts remote. Fake/local remotes are left untouched.
+ * Artifacts remotes cannot use a custom domain or project slug: the remote is
+ * always `<account>.artifacts.cloudflare.net/git/<namespace>/<repo>.git`.
+ * When the app has a public origin, present clone URLs on that origin instead
+ * (`<origin>/<group>/<project>.git` when the project path is known); the
+ * Worker's Git proxy resolves and forwards them to the Artifacts remote.
+ * Fake/local remotes are left untouched.
  */
 export function publicGitRemote(
   remote: string | null,
-  appUrl: string
+  appUrl: string,
+  projectPath?: { groupSlug: string; projectSlug: string }
 ): string | null {
   if (!remote) return remote;
 
@@ -43,6 +46,9 @@ export function publicGitRemote(
     if (source.protocol !== "https:" || !isArtifacts) return remote;
 
     const origin = new URL(appUrl).origin;
+    if (projectPath) {
+      return `${origin}/${encodeURIComponent(projectPath.groupSlug)}/${encodeURIComponent(projectPath.projectSlug)}.git`;
+    }
     return `${origin}${source.pathname}`;
   } catch {
     return remote;

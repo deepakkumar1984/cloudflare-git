@@ -118,6 +118,7 @@ export const RESERVED_SLUGS = new Set([
   "assets",
   "auth",
   "dashboard",
+  "git",
   "groups",
   "health",
   "login",

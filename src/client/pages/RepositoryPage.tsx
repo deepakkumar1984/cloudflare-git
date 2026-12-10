@@ -112,7 +112,7 @@ export function RepositoryPage() {
   const latest = tree.data?.commit;
 
   if (summary.isLoading) {
-    return <div className="h-80 animate-pulse rounded-xl bg-line/30" />;
+    return <div className="h-80 rounded-xl bg-elevated" />;
   }
 
   if (summary.error) {
@@ -167,11 +167,14 @@ export function RepositoryPage() {
         <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
           <div className="flex flex-col gap-3 border-b border-line px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 items-center gap-2">
-              <GitBranch className="size-3.5 shrink-0 text-faint" />
+              <GitBranch
+                className="size-4 shrink-0 text-faint"
+                strokeWidth={1.5}
+              />
               <select
                 value={branch}
                 onChange={(event) => setLocation("", event.target.value)}
-                className="h-8 max-w-44 rounded-md border border-line bg-surface px-2 font-mono text-[11px]"
+                className="h-8 max-w-44 rounded-lg border border-line bg-surface px-2.5 font-mono text-xs text-ink"
                 aria-label="Branch"
               >
                 {repo.branches.map((item) => (
@@ -180,7 +183,7 @@ export function RepositoryPage() {
                   </option>
                 ))}
               </select>
-              <span className="hidden truncate font-mono text-[10px] text-faint sm:inline">
+              <span className="hidden truncate font-mono text-xs tabular-nums text-faint sm:inline">
                 {repo.branches
                   .find((item) => item.name === branch)
                   ?.sha.slice(0, 8)}
@@ -235,24 +238,26 @@ export function RepositoryPage() {
           {tree.isLoading ? (
             <div className="divide-y divide-line">
               {[1, 2, 3, 4].map((key) => (
-                <div key={key} className="h-11 animate-pulse bg-line/15" />
+                <div key={key} className="px-4 py-3">
+                  <div className="h-4 w-48 rounded bg-elevated" />
+                </div>
               ))}
             </div>
           ) : tree.error ? (
             <div className="px-5 py-12 text-center text-[13px] text-muted">
-              This path could not be loaded.
+              This path could not be loaded
             </div>
           ) : (
             <div className="divide-y divide-line">
               {tree.data?.truncated ? (
-                <p className="border-b border-line bg-accent-soft px-4 py-2 text-[11px] text-accent-strong">
+                <p className="border-b border-line bg-accent-soft px-4 py-2 text-xs text-accent-strong">
                   This directory has more entries than can be listed at once.
                   The first {tree.data.entries.length} are shown.
                 </p>
               ) : null}
               {tree.data?.entries.length === 0 ? (
                 <p className="px-5 py-10 text-center text-[13px] text-muted">
-                  This directory is empty.
+                  This directory is empty
                 </p>
               ) : (
                 tree.data?.entries.map((entry) => (
@@ -266,16 +271,16 @@ export function RepositoryPage() {
                             `/groups/${groupSlug}/${projectSlug}/repository/blob?ref=${encodeURIComponent(branch)}&path=${encodeURIComponent(entry.path)}`
                           )
                     }
-                    className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-canvas/60"
+                    className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-elevated/60"
                   >
                     <FileGlyph
                       name={entry.name}
                       directory={entry.type === "tree"}
                     />
-                    <span className="min-w-0 flex-1 truncate text-[13px]">
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-ink">
                       {entry.name}
                     </span>
-                    <span className="hidden font-mono text-[10px] text-faint sm:inline">
+                    <span className="hidden font-mono text-xs tabular-nums text-faint sm:inline">
                       {entry.hash.slice(0, 7)}
                     </span>
                   </button>
@@ -285,17 +290,17 @@ export function RepositoryPage() {
           )}
 
           {latest ? (
-            <div className="flex items-center gap-3 border-t border-line bg-canvas/40 px-4 py-2.5">
-              <span className="font-mono text-[10px] text-faint">
+            <div className="flex items-center gap-3 border-t border-line bg-canvas/50 px-4 py-2.5">
+              <span className="font-mono text-xs tabular-nums text-faint">
                 {latest.hash.slice(0, 8)}
               </span>
               <Link
                 to={`/groups/${groupSlug}/${projectSlug}/repository/commits/${latest.hash}`}
-                className="min-w-0 flex-1 truncate text-[11px] text-muted hover:text-ink"
+                className="min-w-0 flex-1 truncate text-xs text-muted hover:text-ink"
               >
                 {latest.message.split("\n")[0]}
               </Link>
-              <span className="hidden text-[10px] text-faint sm:block">
+              <span className="hidden shrink-0 text-xs tabular-nums text-faint sm:block">
                 {latest.author.name} · {relativeTime(latest.authoredAt)}
               </span>
             </div>
@@ -318,20 +323,20 @@ export function RepositoryPage() {
       <aside className="space-y-4">
         <div className="rounded-xl border border-line bg-surface p-4 shadow-card">
           <p className="mono-label">Remote</p>
-          <code className="mt-2 block break-all font-mono text-[10px] leading-5 text-muted">
+          <code className="mt-2 block break-all font-mono text-xs leading-5 text-muted">
             {repo.remote || "Not provisioned"}
           </code>
           <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
-            <span className="text-[11px] text-faint">Branches</span>
+            <span className="text-xs text-faint">Branches</span>
             <Badge tone="outline">{repo.branches.length}</Badge>
           </div>
         </div>
 
-        <div className="rounded-xl border border-line bg-canvas/50 p-4">
+        <div className="rounded-xl border border-line bg-surface p-4">
           <p className="mono-label">Push access</p>
-          <p className="mt-2 text-[11px] leading-5 text-muted">
-            Credentials are branch-unrestricted. There is no branch protection
-            in this milestone.
+          <p className="mt-2 text-xs leading-5 text-muted">
+            Credentials are branch-unrestricted. Branch protection is not
+            configured in this milestone.
           </p>
         </div>
       </aside>

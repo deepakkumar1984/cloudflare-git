@@ -2,117 +2,22 @@ import {
   ArrowUpRight,
   CircleDot,
   FolderGit2,
-  GitBranch,
   GitPullRequest,
-  MessageSquare,
   Plus,
-  Tag,
   UserRound,
   Users,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { ActivityFeed } from "@/components/ActivityFeed";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useDashboard, useMe } from "@/lib/queries";
-import type { DashboardActivity } from "@/lib/types";
 import { relativeTime } from "@/lib/utils";
-
-function activityMeta(activity: DashboardActivity): {
-  icon: typeof CircleDot;
-  label: string;
-  to: string | null;
-} {
-  const projectBase =
-    activity.groupSlug && activity.projectSlug
-      ? `/groups/${activity.groupSlug}/${activity.projectSlug}`
-      : null;
-
-  switch (activity.action) {
-    case "push":
-      return {
-        icon: GitBranch,
-        label: "pushed commits",
-        to: projectBase ? `${projectBase}/repository/commits` : null,
-      };
-    case "issue.opened":
-    case "issue.closed":
-    case "issue.reopened":
-    case "issue.comment":
-      return {
-        icon: activity.action === "issue.comment" ? MessageSquare : CircleDot,
-        label:
-          activity.action === "issue.opened"
-            ? "opened an issue"
-            : activity.action === "issue.closed"
-              ? "closed an issue"
-              : activity.action === "issue.comment"
-                ? "commented on an issue"
-                : "reopened an issue",
-        to:
-          projectBase && activity.targetIid
-            ? `${projectBase}/issues/${activity.targetIid}`
-            : null,
-      };
-    case "mr.opened":
-    case "mr.merged":
-    case "mr.closed":
-    case "mr.approved":
-    case "mr.comment":
-      return {
-        icon: activity.action === "mr.comment" ? MessageSquare : GitPullRequest,
-        label:
-          activity.action === "mr.comment"
-            ? "commented on a merge request"
-            : activity.action === "mr.opened"
-              ? "opened a merge request"
-              : activity.action === "mr.merged"
-                ? "merged a merge request"
-                : activity.action === "mr.approved"
-                  ? "approved a merge request"
-                  : "closed a merge request",
-        to:
-          projectBase && activity.targetIid
-            ? `${projectBase}/merge_requests/${activity.targetIid}`
-            : null,
-      };
-    case "release.created":
-    case "release.updated":
-    case "release.deleted":
-      return {
-        icon: Tag,
-        label:
-          activity.action === "release.created"
-            ? "published a release"
-            : activity.action === "release.updated"
-              ? "updated a release"
-              : "deleted a release",
-        to: projectBase ? `${projectBase}/releases` : null,
-      };
-    case "project.created":
-      return {
-        icon: FolderGit2,
-        label: "created a project",
-        to: projectBase,
-      };
-    case "group.created":
-      return {
-        icon: Users,
-        label: "created a group",
-        to: activity.groupSlug ? `/groups/${activity.groupSlug}` : null,
-      };
-    default:
-      return {
-        icon: CircleDot,
-        label: activity.action.replaceAll(".", " ").replaceAll("_", " "),
-        to: projectBase,
-      };
-  }
-}
 
 function EmptyLine({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-lg border border-dashed border-line px-4 py-7 text-center text-[13px] text-muted">
+    <div className="rounded-xl border border-dashed border-line px-4 py-8 text-center text-[13px] text-muted">
       {children}
     </div>
   );
@@ -130,42 +35,44 @@ export function DashboardPage() {
   const activity = data?.activity ?? [];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight">Dashboard</h1>
-          <p className="mt-0.5 text-[13px] text-muted">
-            Your work, reviews, and recent activity across projects
+          <h1 className="text-xl font-medium tracking-[-0.015em] text-ink">
+            Dashboard
+          </h1>
+          <p className="mt-1 text-[13px] text-muted">
+            Assigned work, review requests, and recent activity
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {personal ? (
-            <Button asChild variant="secondary">
+            <Button asChild variant="secondary" size="sm">
               <Link to={`/groups/${personal.slug}/projects/new`}>
-                <Plus className="size-4" />
+                <Plus className="size-4" strokeWidth={1.5} />
                 New project
               </Link>
             </Button>
           ) : null}
-          <Button asChild variant="primary">
+          <Button asChild variant="primary" size="sm">
             <Link to="/groups/new">
-              <Users className="size-4" />
+              <Users className="size-4" strokeWidth={1.5} />
               New group
             </Link>
           </Button>
         </div>
       </header>
 
-      <section className="grid grid-cols-2 divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-card sm:grid-cols-4 sm:divide-x">
+      <section className="grid grid-cols-2 divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-card sm:grid-cols-4 sm:divide-x sm:divide-y-0">
         {[
           { label: "Assigned issues", value: assigned.length },
           { label: "Review requests", value: reviews.length },
           { label: "Recent projects", value: recentProjects.length },
           { label: "Groups", value: groups.length },
         ].map((stat) => (
-          <div key={stat.label} className="px-5 py-4 sm:py-5">
-            <p className="mono-label">{stat.label}</p>
-            <p className="mt-2 font-display text-3xl tabular-nums tracking-[-0.02em] text-ink">
+          <div key={stat.label} className="px-5 py-4">
+            <p className="text-xs text-muted">{stat.label}</p>
+            <p className="mt-2 text-[28px] font-medium leading-none tabular-nums tracking-[-0.02em] text-ink">
               {stat.value}
             </p>
           </div>
@@ -176,8 +83,8 @@ export function DashboardPage() {
         <div className="space-y-6">
           <section>
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-semibold tracking-tight">My work</h2>
-              <span className="font-mono text-[11px] text-faint">
+              <h2 className="text-sm font-medium text-ink">My work</h2>
+              <span className="font-mono text-xs tabular-nums text-faint">
                 {assigned.length + reviews.length} open
               </span>
             </div>
@@ -185,11 +92,10 @@ export function DashboardPage() {
               {assigned.length === 0 && reviews.length === 0 ? (
                 <div className="px-5 py-10 text-center">
                   <p className="text-sm font-medium text-ink">
-                    Nothing assigned to you.
+                    Nothing assigned
                   </p>
                   <p className="mt-1 text-[13px] text-muted">
-                    Issues and review requests assigned to you will show up
-                    here.
+                    Issues and review requests assigned to you appear here
                   </p>
                 </div>
               ) : (
@@ -198,46 +104,54 @@ export function DashboardPage() {
                     <Link
                       key={`issue-${issue.groupSlug}-${issue.projectSlug}-${issue.iid}`}
                       to={`/groups/${issue.groupSlug}/${issue.projectSlug}/issues/${issue.iid}`}
-                      className="group flex items-center gap-3 px-5 py-3.5 transition-colors hover:bg-canvas/70"
+                      className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-elevated/60"
                     >
-                      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-strong">
-                        <CircleDot className="size-4" />
-                      </span>
+                      <CircleDot
+                        className="size-4 shrink-0 text-accent"
+                        strokeWidth={1.5}
+                      />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-medium text-ink">
+                        <p className="truncate text-sm font-medium text-ink">
                           {issue.title}
                         </p>
-                        <p className="truncate text-[11px] text-faint">
-                          {issue.groupSlug}/{issue.projectSlug} · #{issue.iid}
+                        <p className="mt-0.5 truncate font-mono text-xs tabular-nums text-faint">
+                          {issue.groupSlug}/{issue.projectSlug}#{issue.iid}
                         </p>
                       </div>
-                      <span className="hidden text-[11px] text-faint sm:block">
+                      <span className="hidden shrink-0 text-xs tabular-nums text-faint sm:block">
                         {relativeTime(issue.updatedAt)}
                       </span>
-                      <ArrowUpRight className="size-3.5 text-faint opacity-0 transition-opacity group-hover:opacity-100" />
+                      <ArrowUpRight
+                        className="size-4 shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100"
+                        strokeWidth={1.5}
+                      />
                     </Link>
                   ))}
                   {reviews.map((mr) => (
                     <Link
                       key={`mr-${mr.groupSlug}-${mr.projectSlug}-${mr.iid}`}
                       to={`/groups/${mr.groupSlug}/${mr.projectSlug}/merge_requests/${mr.iid}`}
-                      className="group flex items-center gap-3 px-5 py-3.5 transition-colors hover:bg-canvas/70"
+                      className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-elevated/60"
                     >
-                      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-blue-soft text-blue">
-                        <GitPullRequest className="size-4" />
-                      </span>
+                      <GitPullRequest
+                        className="size-4 shrink-0 text-blue"
+                        strokeWidth={1.5}
+                      />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-medium text-ink">
+                        <p className="truncate text-sm font-medium text-ink">
                           {mr.title}
                         </p>
-                        <p className="truncate text-[11px] text-faint">
-                          Review requested · {mr.groupSlug}/{mr.projectSlug} · !
-                          {mr.iid}
+                        <p className="mt-0.5 truncate font-mono text-xs tabular-nums text-faint">
+                          Review · {mr.groupSlug}/{mr.projectSlug}!{mr.iid}
                         </p>
                       </div>
-                      <span className="hidden text-[11px] text-faint sm:block">
+                      <span className="hidden shrink-0 text-xs tabular-nums text-faint sm:block">
                         {relativeTime(mr.updatedAt)}
                       </span>
+                      <ArrowUpRight
+                        className="size-4 shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100"
+                        strokeWidth={1.5}
+                      />
                     </Link>
                   ))}
                 </div>
@@ -247,12 +161,10 @@ export function DashboardPage() {
 
           <section>
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-semibold tracking-tight">
-                Recent projects
-              </h2>
+              <h2 className="text-sm font-medium text-ink">Recent projects</h2>
               <Link
                 to="/groups"
-                className="text-[11px] font-medium text-accent hover:underline"
+                className="text-xs font-medium text-accent hover:underline"
               >
                 Browse groups
               </Link>
@@ -260,10 +172,7 @@ export function DashboardPage() {
             {dashboard.isLoading ? (
               <div className="grid gap-3 sm:grid-cols-2">
                 {[1, 2, 3, 4].map((key) => (
-                  <div
-                    key={key}
-                    className="h-28 animate-pulse rounded-xl bg-line/40"
-                  />
+                  <div key={key} className="h-28 rounded-xl bg-elevated" />
                 ))}
               </div>
             ) : recentProjects.length === 0 ? (
@@ -284,24 +193,28 @@ export function DashboardPage() {
                   <Link
                     key={`${project.groupSlug}/${project.slug}`}
                     to={`/groups/${project.groupSlug}/${project.slug}`}
-                    className="group rounded-xl border border-line bg-surface p-4 shadow-card transition-colors hover:border-line-strong"
+                    className="group flex flex-col rounded-xl border border-line bg-surface p-4 shadow-card transition-colors hover:border-line-strong"
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <span className="flex size-9 items-center justify-center rounded-lg border border-line bg-canvas text-muted">
-                        <FolderGit2 className="size-4" />
-                      </span>
-                      <ArrowUpRight className="size-3.5 text-faint opacity-0 transition-opacity group-hover:opacity-100" />
+                    <div className="flex items-center gap-2">
+                      <FolderGit2
+                        className="size-4 shrink-0 text-faint"
+                        strokeWidth={1.5}
+                      />
+                      <p className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+                        {project.name}
+                      </p>
+                      <ArrowUpRight
+                        className="size-4 shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100"
+                        strokeWidth={1.5}
+                      />
                     </div>
-                    <p className="mt-4 truncate text-sm font-semibold text-ink">
-                      {project.name}
-                    </p>
-                    <p className="mt-0.5 truncate font-mono text-[10px] text-faint">
+                    <p className="mt-1 truncate font-mono text-xs text-faint">
                       {project.groupSlug}/{project.slug}
                     </p>
-                    <p className="mt-2 line-clamp-2 text-[12px] leading-5 text-muted">
-                      {project.description || "No description yet."}
+                    <p className="mt-2 line-clamp-2 min-h-10 text-[13px] leading-5 text-muted">
+                      {project.description || "No description"}
                     </p>
-                    <p className="mt-3 text-[10px] text-faint">
+                    <p className="mt-3 text-xs tabular-nums text-faint">
                       Updated {relativeTime(project.updatedAt)}
                     </p>
                   </Link>
@@ -317,84 +230,40 @@ export function DashboardPage() {
               <CardTitle>Activity</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              {activity.length === 0 ? (
-                <p className="px-5 py-8 text-center text-[13px] text-muted">
-                  Activity across your projects will appear here.
-                </p>
-              ) : (
-                <div className="divide-y divide-line">
-                  {activity.map((item) => {
-                    const meta = activityMeta(item);
-                    const Icon = meta.icon;
-                    const content = (
-                      <>
-                        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border border-line bg-canvas text-muted">
-                          <Icon className="size-3.5" />
-                        </span>
-                        <div className="min-w-0">
-                          <p className="text-[12px] leading-5 text-muted">
-                            <span className="font-medium text-ink">
-                              {item.actorName || "System"}
-                            </span>{" "}
-                            {meta.label}
-                            {item.projectName ? (
-                              <>
-                                {" "}
-                                in{" "}
-                                <span className="text-ink">
-                                  {item.projectName}
-                                </span>
-                              </>
-                            ) : null}
-                          </p>
-                          <p className="mt-0.5 text-[10px] text-faint">
-                            {relativeTime(item.createdAt)}
-                          </p>
-                        </div>
-                      </>
-                    );
-                    return meta.to ? (
-                      <Link
-                        key={item.id}
-                        to={meta.to}
-                        className="flex gap-3 px-5 py-3.5 transition-colors hover:bg-canvas/70"
-                      >
-                        {content}
-                      </Link>
-                    ) : (
-                      <div key={item.id} className="flex gap-3 px-5 py-3.5">
-                        {content}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              <ActivityFeed
+                activity={activity}
+                emptyMessage="Activity across your projects appears here"
+              />
             </CardContent>
           </Card>
 
           <Card className="overflow-hidden">
-            <div className="border-b border-line bg-canvas/60 px-5 py-4">
-              <p className="mono-label">Your groups</p>
-            </div>
-            <CardContent className="space-y-1 p-2">
+            <CardHeader>
+              <CardTitle>Your groups</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-0.5 p-2">
               {groups.slice(0, 6).map((group) => (
                 <Link
                   key={group.id}
                   to={`/groups/${group.slug}`}
-                  className="flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-canvas"
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 transition-colors hover:bg-elevated"
                 >
-                  <div className="flex size-8 items-center justify-center rounded-lg border border-line bg-surface">
-                    {group.personal ? (
-                      <UserRound className="size-3.5 text-faint" />
-                    ) : (
-                      <Users className="size-3.5 text-faint" />
-                    )}
-                  </div>
+                  {group.personal ? (
+                    <UserRound
+                      className="size-4 shrink-0 text-faint"
+                      strokeWidth={1.5}
+                    />
+                  ) : (
+                    <Users
+                      className="size-4 shrink-0 text-faint"
+                      strokeWidth={1.5}
+                    />
+                  )}
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-medium">
+                    <p className="truncate text-[13px] font-medium text-ink">
                       {group.name}
                     </p>
-                    <p className="truncate font-mono text-[10px] text-faint">
+                    <p className="truncate font-mono text-xs text-faint">
                       {group.slug}
                     </p>
                   </div>
@@ -406,8 +275,8 @@ export function DashboardPage() {
                 </Link>
               ))}
               {groups.length === 0 ? (
-                <p className="px-3 py-5 text-center text-[12px] text-muted">
-                  No groups yet.
+                <p className="px-3 py-6 text-center text-[13px] text-muted">
+                  No groups yet
                 </p>
               ) : null}
             </CardContent>

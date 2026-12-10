@@ -30,34 +30,32 @@ import { useProjectContext } from "./ProjectLayout";
 import { copyText, dateTime, relativeTime } from "@/lib/utils";
 
 function Metric({
-  icon: Icon,
   label,
   value,
   to,
 }: {
-  icon: typeof CircleDot;
   label: string;
   value: number;
   to?: string;
 }) {
   const content = (
     <>
-      <span className="flex size-9 items-center justify-center rounded-lg bg-canvas text-muted">
-        <Icon className="size-4" />
-      </span>
-      <div>
-        <p className="text-xl font-semibold tabular-nums tracking-tight">
+      <div className="min-w-0 flex-1">
+        <p className="text-xs text-muted">{label}</p>
+        <p className="mt-2 text-[28px] font-medium leading-none tabular-nums tracking-[-0.02em] text-ink">
           {value}
         </p>
-        <p className="text-[11px] text-muted">{label}</p>
       </div>
       {to ? (
-        <ArrowUpRight className="ml-auto size-3.5 text-faint opacity-0 transition-opacity group-hover:opacity-100" />
+        <ArrowUpRight
+          className="size-4 shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100"
+          strokeWidth={1.5}
+        />
       ) : null}
     </>
   );
   const className =
-    "group flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3.5 shadow-card transition-colors";
+    "group flex items-start justify-between gap-3 rounded-xl border border-line bg-surface px-5 py-4 shadow-card transition-colors";
   return to ? (
     <Link to={to} className={`${className} hover:border-line-strong`}>
       {content}
@@ -128,19 +126,16 @@ export function ProjectOverviewPage() {
 
         <div className="grid gap-3 sm:grid-cols-3">
           <Metric
-            icon={CircleDot}
             label="Open issues"
             value={project.openIssues}
             to={`${base}/issues`}
           />
           <Metric
-            icon={GitPullRequest}
             label="Open merge requests"
             value={project.openMergeRequests}
             to={`${base}/merge_requests`}
           />
           <Metric
-            icon={GitBranch}
             label="Branches"
             value={project.branches}
             to={canReadGit ? `${base}/repository` : undefined}
@@ -320,7 +315,7 @@ export function ProjectOverviewPage() {
                   ]
                 : []),
               {
-                to: `${base}/issues`,
+                to: `${base}/boards`,
                 icon: CircleDot,
                 label: "Issue board",
                 text: "Move cards across columns",
@@ -341,23 +336,26 @@ export function ProjectOverviewPage() {
               <Link
                 key={action.label}
                 to={action.to}
-                className="flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-canvas"
+                className="flex items-center gap-2.5 rounded-lg px-3 py-2 transition-colors hover:bg-elevated"
               >
-                <span className="flex size-7 items-center justify-center rounded-md border border-line bg-surface text-muted">
-                  <action.icon className="size-3.5" />
-                </span>
-                <div>
-                  <p className="text-[12px] font-medium">{action.label}</p>
-                  <p className="text-[10px] text-faint">{action.text}</p>
+                <action.icon
+                  className="size-4 shrink-0 text-faint"
+                  strokeWidth={1.5}
+                />
+                <div className="min-w-0">
+                  <p className="text-[13px] font-medium text-ink">
+                    {action.label}
+                  </p>
+                  <p className="text-xs text-faint">{action.text}</p>
                 </div>
               </Link>
             ))}
           </CardContent>
         </Card>
 
-        <div className="rounded-xl border border-line bg-canvas/50 p-4">
+        <div className="rounded-xl border border-line bg-surface p-4">
           <p className="mono-label">Artifacts limits</p>
-          <ul className="mt-3 space-y-2 text-[11px] leading-5 text-muted">
+          <ul className="mt-2.5 space-y-1.5 font-mono text-xs tabular-nums text-muted">
             <li>1 GB per repository</li>
             <li>32 MiB per file</li>
             <li>64 MiB per push</li>

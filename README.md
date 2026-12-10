@@ -54,8 +54,9 @@ Page refresh ───────┘
   merge detection, and activity.
 - GitHub/GitLab imports use Artifacts' native import for public remotes and a
   short-lived, authenticated Git smart-HTTP proxy for private remotes.
-- Clone and push URLs on the app's own domain are handled by a second, narrow
-  Git smart-HTTP proxy (`/git/*`) that streams to the project's Artifacts
+- Clone and push URLs on the app's own domain (`/<group>/<project>.git`, plus
+  legacy `/git/<namespace>/<repo>.git`) are handled by a second, narrow Git
+  smart-HTTP proxy that resolves the project in D1 and streams to its Artifacts
   remote. Artifacts does not support custom hostnames, so this proxy is what
   lets your public hostname replace the
   `<account>.artifacts.cloudflare.net` remote. The direct Artifacts remote
@@ -170,11 +171,14 @@ Open a group and choose **Import repo**, or visit
   never returned by the API or stored in logs.
 - Keep `PROVIDER_TOKEN_KEY` identical across local and deployed environments
   when they share imported credentials. Rotating it requires reconnecting accounts.
-- Private repositories are fetched through a short-lived, repo-scoped Worker
-  proxy because the Artifacts import API has no credential parameter. The
-  proxy URL contains a random one-time import capability, allows only
-  `git-upload-pack`, expires after 30 minutes, and is removed when the import
-  finishes. It requires a public HTTPS `APP_URL` when using real Artifacts.
+- Private repositories on a public HTTPS deployment are fetched through a
+  short-lived, repo-scoped Worker proxy because the Artifacts import API has no
+  credential parameter. The proxy URL contains a random one-time import
+  capability, allows only `git-upload-pack`, expires after 30 minutes, and is
+  removed when the import finishes. When running locally on `http://localhost`
+  against real Artifacts (without a public HTTPS hostname), private repositories
+  are transferred directly over Git Smart HTTP (`git-upload-pack` into
+  `git-receive-pack`) up to Artifacts' 64 MiB push limit.
 - Import is a **one-time copy**, not a continuous mirror. Re-import from project
   settings replaces the repository contents and remote, closes open merge
   requests, revokes clone credentials, and requires users to re-clone. Public
@@ -367,8 +371,8 @@ Set `PLAYWRIGHT_CHROME_PATH=/path/to/chrome` to use a system browser instead.
 
 4. **Verify the deployed pipeline.** Confirm `/api/health` and the SPA load on
    the public URL. Create a project, mint a write credential from Clone, clone
-   and push through `https://<your-host>/git/...`, and confirm the repository
-   page updates. Check the Workflow instance and the cron reconciliation
+   and push through `https://<your-host>/<group>/<project>.git`, and confirm the
+   repository page updates. Check the Workflow instance and the cron reconciliation
    fallback. Merge a branch locally, push the target branch, and confirm the
    MR is marked merged.
 

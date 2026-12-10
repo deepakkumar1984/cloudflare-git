@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { importProxySessions, projectImports } from "@db/schema";
+import { importProxySessions, projectImports, projects } from "@db/schema";
 import { IMPORT_TOKEN_PREFIX } from "@shared/constants";
 import { createApp } from "@worker/app";
+import { encodePktLine } from "@worker/services/git-direct-import";
+import { createImportedProjectFromUrl } from "@worker/services/project-imports";
 import { encryptProviderToken } from "@worker/services/token-vault";
 import {
   closeTestDatabase,
@@ -444,5 +447,296 @@ describe("provider connections and repository imports", () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it("transfers private repositories directly from localhost when real Artifacts is active", async () => {
+    const cookie = await signup("Local Real Owner", "localreal");
+    const group = await call("/api/v1/groups", {
+      method: "POST",
+      cookie,
+      body: {
+        slug: "local-real-group",
+        name: "Local Real Group",
+        visibility: "private",
+      },
+    });
+    expect(group.status).toBe(201);
+
+    const connect = await call("/api/v1/integrations/github/connect", {
+      method: "POST",
+      cookie,
+      body: { token: "ghp_local_dev_token" },
+    });
+    expect(connect.status).toBe(201);
+
+    const encoder = new TextEncoder();
+    const flush = encoder.encode("0000");
+    const commitSha = "1".repeat(40);
+    const zeroSha = "0".repeat(40);
+    const concat = (...parts: Uint8Array[]) => {
+      const out = new Uint8Array(parts.reduce((sum, p) => sum + p.length, 0));
+      let offset = 0;
+      for (const part of parts) {
+        out.set(part, offset);
+        offset += part.length;
+      }
+      return out;
+    };
+
+    const createdRepos = new Map<
+      string,
+      {
+        name: string;
+        description: string | null;
+        defaultBranch: string;
+        remote: string;
+      }
+    >();
+    const revokedTokens: string[] = [];
+    const importBindingCalls: unknown[] = [];
+
+    env = {
+      ...env,
+      ARTIFACTS_FAKE: "false",
+      ARTIFACTS: {
+        async create(
+          name: string,
+          opts?: { description?: string; setDefaultBranch?: string }
+        ) {
+          const remote = `https://acct.artifacts.cloudflare.net/git/cloudflare-git/${name}.git`;
+          const entry = {
+            name,
+            description: opts?.description ?? null,
+            defaultBranch: opts?.setDefaultBranch ?? "main",
+            remote,
+          };
+          createdRepos.set(name, entry);
+          return {
+            id: `art-${name}`,
+            ...entry,
+            token: "art_v2_x_initial?expires=9999999999",
+          };
+        },
+        async import(params: unknown) {
+          importBindingCalls.push(params);
+          throw new Error(
+            "Artifacts.import should not be called for localhost private import"
+          );
+        },
+        async get(name: string) {
+          const entry = createdRepos.get(name);
+          if (!entry) {
+            throw Object.assign(new Error("Not found"), { code: "NOT_FOUND" });
+          }
+          return {
+            async info() {
+              return {
+                id: `art-${name}`,
+                name: entry.name,
+                description: entry.description,
+                defaultBranch: entry.defaultBranch,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+                lastPushAt: new Date().toISOString(),
+                source: null,
+                readOnly: false,
+                remote: entry.remote,
+              };
+            },
+            async revokeToken(tokenOrId: string) {
+              revokedTokens.push(tokenOrId);
+              return true;
+            },
+            async createToken() {
+              return {
+                id: "tok-list",
+                plaintext: "art_v2_x_read?expires=9999999999",
+                scope: "read" as const,
+                expiresAt: new Date(Date.now() + 60_000).toISOString(),
+              };
+            },
+            async log() {
+              return [];
+            },
+          };
+        },
+        async delete(name: string) {
+          return createdRepos.delete(name);
+        },
+      } as unknown as Artifacts,
+    };
+
+    const originalFetch = globalThis.fetch;
+    const fetchedUrls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      fetchedUrls.push(url);
+
+      if (
+        url ===
+        "https://github.com/demo/private-service.git/info/refs?service=git-upload-pack"
+      ) {
+        return new Response(
+          concat(
+            encodePktLine("# service=git-upload-pack\n"),
+            flush,
+            encodePktLine(
+              `${commitSha} HEAD\0side-band-64k ofs-delta symref=HEAD:refs/heads/main\n`
+            ),
+            encodePktLine(`${commitSha} refs/heads/main\n`),
+            flush
+          ),
+          { status: 200 }
+        );
+      }
+
+      if (
+        url === "https://github.com/demo/private-service.git/git-upload-pack"
+      ) {
+        const fakePack = concat(
+          encoder.encode("PACK"),
+          new Uint8Array([0, 0, 0, 2, 0, 0, 0, 0]),
+          new Uint8Array(20).fill(0x55)
+        );
+        return new Response(
+          concat(
+            encodePktLine("NAK\n"),
+            encodePktLine(concat(new Uint8Array([1]), fakePack)),
+            flush
+          ),
+          { status: 200 }
+        );
+      }
+
+      if (url.endsWith("/info/refs?service=git-receive-pack")) {
+        return new Response(
+          concat(
+            encodePktLine("# service=git-receive-pack\n"),
+            flush,
+            encodePktLine(
+              `${zeroSha} capabilities^{}\0report-status ofs-delta\n`
+            ),
+            flush
+          ),
+          { status: 200 }
+        );
+      }
+
+      if (url.endsWith("/git-receive-pack")) {
+        return new Response(
+          concat(
+            encodePktLine("unpack ok\n"),
+            encodePktLine("ok refs/heads/main\n"),
+            flush
+          ),
+          { status: 200 }
+        );
+      }
+
+      if (url.endsWith("/info/refs?service=git-upload-pack")) {
+        return new Response(
+          concat(
+            encodePktLine("# service=git-upload-pack\n"),
+            flush,
+            encodePktLine(`${commitSha} refs/heads/main\n`),
+            flush
+          ),
+          { status: 200 }
+        );
+      }
+
+      throw new Error(`Unexpected fetch URL in test: ${url}`);
+    }) as typeof fetch;
+
+    try {
+      const imported = await call(
+        "/api/v1/groups/local-real-group/projects/import",
+        {
+          method: "POST",
+          cookie,
+          body: {
+            name: "ozomg",
+            slug: "ozomg",
+            description: "",
+            visibility: "private",
+            depth: 1,
+            provider: "github",
+            externalRepo: "demo/private-service",
+          },
+        }
+      );
+
+      expect(imported.status).toBe(201);
+      expect(importBindingCalls).toHaveLength(0);
+      expect((imported.json!.import as { status: string }).status).toBe(
+        "ready"
+      );
+      expect(
+        (imported.json!.project as { provisioningState: string })
+          .provisioningState
+      ).toBe("ready");
+      expect(revokedTokens).toContain("art_v2_x_initial?expires=9999999999");
+      expect(fetchedUrls).toContain(
+        "https://github.com/demo/private-service.git/git-upload-pack"
+      );
+      expect(fetchedUrls.some((url) => url.endsWith("/git-receive-pack"))).toBe(
+        true
+      );
+
+      const db = (await getTestDatabase()).db;
+      const sessions = await db.select().from(importProxySessions);
+      expect(sessions).toHaveLength(0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("does not leave an orphaned project row when import setup fails before creating a job", async () => {
+    const cookie = await signup("Cleanup Owner", "cleanupowner");
+    const me = await call("/api/v1/me", { cookie });
+    const ownerId = (me.json!.user as { id: string }).id;
+    const group = await call("/api/v1/groups", {
+      method: "POST",
+      cookie,
+      body: {
+        slug: "cleanup-group",
+        name: "Cleanup Group",
+        visibility: "private",
+      },
+    });
+    expect(group.status).toBe(201);
+    const groupId = (group.json!.group as { id: string }).id;
+
+    const db = (await getTestDatabase()).db;
+    await expect(
+      createImportedProjectFromUrl(
+        db,
+        {} as never,
+        env as never,
+        ownerId,
+        {
+          groupId,
+          name: "Orphan Check",
+          slug: "orphan-check",
+          description: "",
+          visibility: "private",
+          sourceUrl: "https://github.com/demo/private-service",
+          repositoryVisibility: "private",
+        },
+        undefined,
+        "http://localhost:5173/api/v1/groups/cleanup-group/projects/import/url"
+      )
+    ).rejects.toThrow("Connect your GitHub account");
+
+    const leftovers = await db
+      .select()
+      .from(projects)
+      .where(eq(projects.slug, "orphan-check"));
+    expect(leftovers).toHaveLength(0);
   });
 });

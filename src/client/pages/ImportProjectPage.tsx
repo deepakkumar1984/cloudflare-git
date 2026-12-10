@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  Check,
   ChevronLeft,
   ChevronRight,
   GitBranch,
@@ -13,6 +14,7 @@ import {
   Search,
   Unplug,
   Users,
+  X,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -40,7 +42,7 @@ import { cn, relativeTime, slugPreview } from "@/lib/utils";
 
 const TOKEN_HELP: Record<GitProvider, string> = {
   github:
-    "Use a classic token with the repo scope, or a fine-grained token with Contents: Read access.",
+    "Use a classic token with repo scope, or a fine-grained token with Contents: Read access.",
   gitlab:
     "Use a personal access token with read_api and read_repository scopes.",
 };
@@ -289,13 +291,18 @@ export function ImportProjectPage() {
   }
 
   if (isLoading) {
-    return <div className="h-72 animate-pulse rounded-xl bg-line/40" />;
+    return (
+      <div className="mx-auto w-full max-w-6xl space-y-5">
+        <div className="h-8 w-48 rounded-lg bg-elevated" />
+        <div className="h-[560px] rounded-xl bg-elevated" />
+      </div>
+    );
   }
 
   if (error || !data) {
     return (
-      <div className="rounded-xl border border-dashed border-line px-6 py-20 text-center">
-        <p className="text-sm font-semibold">Group not found</p>
+      <div className="mx-auto w-full max-w-6xl rounded-xl border border-dashed border-line px-6 py-20 text-center">
+        <p className="text-sm font-medium">Group not found</p>
         <Button asChild variant="secondary" className="mt-4">
           <Link to="/groups">Back to groups</Link>
         </Button>
@@ -306,13 +313,13 @@ export function ImportProjectPage() {
   const { group } = data;
   if (!group.canCreateProject) {
     return (
-      <div className="rounded-xl border border-dashed border-line px-6 py-20 text-center">
-        <Lock className="mx-auto size-6 text-faint" />
-        <p className="mt-4 text-sm font-semibold">
+      <div className="mx-auto w-full max-w-6xl rounded-xl border border-dashed border-line px-6 py-20 text-center">
+        <Lock className="mx-auto size-5 text-faint" strokeWidth={1.5} />
+        <p className="mt-3 text-sm font-medium">
           You cannot import projects here
         </p>
         <p className="mt-1 text-[13px] text-muted">
-          Ask a group owner or maintainer for access.
+          Ask a group owner or maintainer for access
         </p>
         <Button asChild variant="secondary" className="mt-4">
           <Link to={`/groups/${groupSlug}`}>Back to group</Link>
@@ -323,11 +330,11 @@ export function ImportProjectPage() {
 
   if (group.archivedAt) {
     return (
-      <div className="rounded-xl border border-dashed border-line px-6 py-20 text-center">
-        <GitFork className="mx-auto size-6 text-faint" />
-        <p className="mt-4 text-sm font-semibold">This group is archived</p>
+      <div className="mx-auto w-full max-w-6xl rounded-xl border border-dashed border-line px-6 py-20 text-center">
+        <GitFork className="mx-auto size-5 text-faint" strokeWidth={1.5} />
+        <p className="mt-3 text-sm font-medium">This group is archived</p>
         <p className="mt-1 text-[13px] text-muted">
-          Unarchive the group before importing a repository.
+          Unarchive the group before importing a repository
         </p>
         <Button asChild variant="secondary" className="mt-4">
           <Link to={`/groups/${groupSlug}`}>Back to group</Link>
@@ -337,27 +344,33 @@ export function ImportProjectPage() {
   }
 
   const internalAllowed = group.visibility === "internal";
-  const visibleRepositories = (repositories.data?.repositories ?? []).filter(
-    (repository) => {
-      const needle = filter.trim().toLowerCase();
-      return (
-        needle.length === 0 ||
-        repository.path.toLowerCase().includes(needle) ||
-        repository.name.toLowerCase().includes(needle)
-      );
-    }
-  );
+  const allRepositories = repositories.data?.repositories ?? [];
+  const visibleRepositories = allRepositories.filter((repository) => {
+    const needle = filter.trim().toLowerCase();
+    return (
+      needle.length === 0 ||
+      repository.path.toLowerCase().includes(needle) ||
+      repository.name.toLowerCase().includes(needle)
+    );
+  });
   const detailSource =
     sourceMode === "browse" ? selected?.path : parsedUrl?.displayPath;
+  const isPrivateImport =
+    sourceMode === "browse"
+      ? Boolean(selected?.private)
+      : repositoryVisibility === "private";
 
   const projectDetailsCard = (
     <Card className="h-fit lg:sticky lg:top-6">
       <CardHeader>
         <CardTitle>Project details</CardTitle>
-        <p className="mt-1 text-[12px] leading-5 text-muted">
+        <p
+          className="mt-1 h-5 truncate text-xs leading-5 text-muted"
+          title={detailSource || undefined}
+        >
           {detailSource
-            ? `Importing ${detailSource}.`
-            : "Choose a repository or paste a URL to continue."}
+            ? `Importing ${detailSource}`
+            : "Choose a repository or paste a URL"}
         </p>
       </CardHeader>
       <CardContent>
@@ -391,7 +404,7 @@ export function ImportProjectPage() {
               className="font-mono text-[13px]"
               pattern="[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
             />
-            <p className="font-mono text-[10px] text-faint">
+            <p className="truncate font-mono text-xs text-faint">
               {group.slug}/{slug || "project"}
             </p>
           </div>
@@ -399,12 +412,13 @@ export function ImportProjectPage() {
             <Label htmlFor="import-description">Description</Label>
             <Textarea
               id="import-description"
-              rows={3}
+              rows={2}
               maxLength={2000}
               disabled={!canEditProject}
               value={description}
               onChange={(event) => setDescription(event.target.value)}
-              placeholder="What does this project do?"
+              placeholder="Optional summary"
+              className="min-h-[72px]"
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -419,7 +433,7 @@ export function ImportProjectPage() {
                   (sourceMode === "browse" ? selected?.defaultBranch : null) ||
                   "all refs"
                 }
-                className="font-mono text-[12px]"
+                className="font-mono text-xs"
               />
             </div>
             <div className="space-y-1.5">
@@ -433,56 +447,79 @@ export function ImportProjectPage() {
                 value={depth}
                 onChange={(event) => setDepth(event.target.value)}
                 placeholder="1"
+                className="font-mono text-xs tabular-nums"
               />
-              <p className="text-[10px] text-faint">
-                Defaults to 1 (full source tree, single commit). Full history
-                can exceed the Artifacts import memory limit.
-              </p>
             </div>
           </div>
+          <p className="text-xs leading-5 text-faint">
+            Depth 1 copies the full source tree at the latest commit. Deeper
+            history may hit Artifacts import limits.
+          </p>
 
           <fieldset className="space-y-2">
-            <legend className="text-[12px] font-semibold">Visibility</legend>
-            {[
-              {
-                value: "private" as const,
-                icon: Lock,
-                label: "Private",
-              },
-              {
-                value: "internal" as const,
-                icon: Users,
-                label: "Internal",
-              },
-            ].map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                disabled={
-                  !canEditProject ||
-                  (option.value === "internal" && !internalAllowed)
-                }
-                onClick={() => setVisibility(option.value)}
-                className={cn(
-                  "flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-[12px] transition-colors disabled:opacity-45",
-                  visibility === option.value
-                    ? "border-accent bg-accent/5 text-ink"
-                    : "border-line text-muted hover:border-line-strong"
-                )}
-              >
-                <option.icon className="size-3.5" />
-                {option.label}
-              </button>
-            ))}
+            <legend className="text-[13px] font-medium text-ink">
+              Visibility
+            </legend>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                {
+                  value: "private" as const,
+                  icon: Lock,
+                  label: "Private",
+                },
+                {
+                  value: "internal" as const,
+                  icon: Users,
+                  label: "Internal",
+                },
+              ].map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  disabled={
+                    !canEditProject ||
+                    (option.value === "internal" && !internalAllowed)
+                  }
+                  onClick={() => setVisibility(option.value)}
+                  className={cn(
+                    "flex h-9 items-center justify-center gap-2 rounded-lg border px-3 text-[13px] font-medium transition-colors disabled:opacity-45",
+                    visibility === option.value
+                      ? "border-accent bg-accent-soft text-accent-strong"
+                      : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
+                  )}
+                >
+                  <option.icon className="size-4 shrink-0" strokeWidth={1.5} />
+                  {option.label}
+                </button>
+              ))}
+            </div>
           </fieldset>
 
-          {selected?.private ||
-          (sourceMode === "url" && repositoryVisibility === "private") ? (
-            <p className="rounded-md border border-line bg-canvas px-3 py-2 text-[11px] leading-5 text-muted">
-              Private repositories are fetched through a short-lived,
-              repository-scoped import proxy.
-            </p>
-          ) : null}
+          <div className="flex min-h-10 items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-muted">
+            {!canEditProject ? (
+              <span>Select a repository to preview import method</span>
+            ) : isPrivateImport ? (
+              <>
+                <Lock
+                  className="size-3.5 shrink-0 text-faint"
+                  strokeWidth={1.5}
+                />
+                <span className="truncate">
+                  Private source via short-lived scoped import proxy
+                </span>
+              </>
+            ) : (
+              <>
+                <Globe
+                  className="size-3.5 shrink-0 text-faint"
+                  strokeWidth={1.5}
+                />
+                <span className="truncate">
+                  Public source imported directly by Artifacts
+                </span>
+              </>
+            )}
+          </div>
 
           <Button
             type="submit"
@@ -493,7 +530,7 @@ export function ImportProjectPage() {
             {importRepo.isPending ? (
               <Loader2 className="size-4 animate-spin" />
             ) : (
-              <GitFork className="size-4" />
+              <GitFork className="size-4" strokeWidth={1.5} />
             )}
             Import repository
           </Button>
@@ -503,189 +540,192 @@ export function ImportProjectPage() {
   );
 
   return (
-    <div className="mx-auto max-w-6xl">
-      <Link
-        to={`/groups/${groupSlug}`}
-        className="mb-6 inline-flex items-center gap-1.5 text-[12px] font-medium text-muted transition-colors hover:text-ink"
-      >
-        <ArrowLeft className="size-3.5" />
-        {group.name}
-      </Link>
+    <div className="mx-auto w-full max-w-6xl space-y-5">
+      <div>
+        <Link
+          to={`/groups/${groupSlug}`}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted transition-colors hover:text-ink"
+        >
+          <ArrowLeft className="size-3.5" strokeWidth={1.5} />
+          {group.name}
+        </Link>
 
-      <h1 className="mb-6 text-lg font-semibold tracking-tight">
-        Import repository
-        <span className="ml-2 font-normal text-faint">{group.slug}</span>
-      </h1>
-
-      {me.data?.artifactsFake ? (
-        <div className="mb-6 rounded-xl border border-accent/25 bg-accent-soft px-4 py-3 text-[12px] leading-6 text-accent-strong">
-          <span className="font-semibold">Demo Artifacts mode.</span> Imports
-          create local placeholder files, not the provider repository’s real
-          source. Set <code className="font-mono">ARTIFACTS_FAKE=false</code>{" "}
-          and re-import to fetch the actual code.
+        <div className="mt-2 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <h1 className="text-xl font-medium tracking-[-0.015em] text-ink">
+            Import repository
+          </h1>
+          <span className="font-mono text-xs text-faint">{group.slug}</span>
         </div>
-      ) : null}
-
-      <div className="mb-6 flex w-fit rounded-lg border border-line bg-canvas p-1">
-        {[
-          { value: "url" as const, label: "Repository URL" },
-          { value: "browse" as const, label: "Browse connected repos" },
-        ].map((mode) => (
-          <button
-            key={mode.value}
-            type="button"
-            onClick={() => chooseSourceMode(mode.value)}
-            className={cn(
-              "rounded-md px-4 py-1.5 text-[12px] font-medium transition-colors",
-              sourceMode === mode.value
-                ? "bg-surface text-ink shadow-card"
-                : "text-muted hover:text-ink"
-            )}
-          >
-            {mode.label}
-          </button>
-        ))}
       </div>
 
-      {sourceMode === "browse" ? (
-        <div className="mb-6 flex w-fit rounded-lg border border-line bg-canvas p-1">
-          {(["github", "gitlab"] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => chooseProvider(item)}
-              className={cn(
-                "rounded-md px-4 py-1.5 text-[12px] font-medium transition-colors",
-                provider === item
-                  ? "bg-surface text-ink shadow-card"
-                  : "text-muted hover:text-ink"
-              )}
-            >
-              {GIT_PROVIDER_LABELS[item]}
-            </button>
-          ))}
+      {me.data?.artifactsFake ? (
+        <div className="rounded-xl border border-accent/25 bg-accent-soft px-4 py-3 text-[13px] leading-5 text-accent-strong">
+          <span className="font-medium">Demo Artifacts mode.</span> Imports
+          create local placeholder files instead of fetching real source. Set{" "}
+          <code className="font-mono text-xs">ARTIFACTS_FAKE=false</code> and
+          re-import to load actual code.
         </div>
       ) : null}
 
-      {sourceMode === "browse" ? (
-        connections.isLoading ? (
-          <div className="h-40 animate-pulse rounded-xl bg-line/40" />
-        ) : connection ? (
-          <Card className="mb-6">
-            <CardContent className="flex flex-col justify-between gap-4 py-4 sm:flex-row sm:items-center">
-              <div className="flex items-center gap-3">
-                <span className="flex size-9 items-center justify-center rounded-lg bg-green-soft text-green">
-                  <GitFork className="size-4" />
-                </span>
-                <div>
-                  <p className="text-[13px] font-semibold">
-                    {GIT_PROVIDER_LABELS[provider]} connected as{" "}
-                    <span className="font-mono">@{connection.username}</span>
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-faint">
-                    Token encrypted at rest. It is never shown again.
-                  </p>
-                </div>
-              </div>
-              <Button
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-line bg-elevated p-0.5">
+            {[
+              { value: "url" as const, label: "Repository URL" },
+              { value: "browse" as const, label: "Browse connected repos" },
+            ].map((mode) => (
+              <button
+                key={mode.value}
                 type="button"
-                variant="ghost"
-                size="sm"
-                disabled={disconnect.isPending}
-                onClick={() => {
-                  void confirm({
-                    title: `Disconnect ${GIT_PROVIDER_LABELS[provider]}?`,
-                    description:
-                      "The saved token is removed. Repositories already imported stay as they are.",
-                    confirmLabel: "Disconnect",
-                    tone: "danger",
-                  }).then((accepted) => {
-                    if (accepted) disconnect.mutate();
-                  });
-                }}
-              >
-                {disconnect.isPending ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  <Unplug className="size-3.5" />
+                onClick={() => chooseSourceMode(mode.value)}
+                className={cn(
+                  "h-8 rounded-md px-3 text-[13px] font-medium transition-colors",
+                  sourceMode === mode.value
+                    ? "bg-surface text-ink shadow-card"
+                    : "text-muted hover:text-ink"
                 )}
-                Disconnect
-              </Button>
-            </CardContent>
-          </Card>
-        ) : (
-          <Card className="mb-6">
-            <CardHeader>
-              <CardTitle>Connect {GIT_PROVIDER_LABELS[provider]}</CardTitle>
-              <p className="mt-1 text-[12px] leading-5 text-muted">
-                {providerDescription(provider)} Tokens are stored encrypted and
-                reused for repository listing, imports, and re-imports; you do
-                not need to paste one again until you disconnect.
-              </p>
-            </CardHeader>
-            <CardContent>
-              <form
-                className="space-y-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  connect.mutate();
-                }}
               >
-                <div className="space-y-1.5">
-                  <Label htmlFor="provider-token">Personal access token</Label>
-                  <div className="relative">
-                    <KeyRound className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
-                    <Input
-                      id="provider-token"
-                      type="password"
-                      autoComplete="off"
-                      spellCheck={false}
-                      required
-                      minLength={8}
-                      maxLength={4096}
-                      value={token}
-                      onChange={(event) => setToken(event.target.value)}
-                      placeholder="Paste a read-only token"
-                      className="pl-8 font-mono text-[12px]"
-                    />
-                  </div>
-                  <p className="text-[11px] leading-5 text-faint">
-                    {TOKEN_HELP[provider]}
-                  </p>
+                {mode.label}
+              </button>
+            ))}
+          </div>
+
+          {sourceMode === "browse" ? (
+            <div className="inline-flex rounded-lg border border-line bg-elevated p-0.5">
+              {(["github", "gitlab"] as const).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => chooseProvider(item)}
+                  className={cn(
+                    "h-8 rounded-md px-3 text-[13px] font-medium transition-colors",
+                    provider === item
+                      ? "bg-surface text-ink shadow-card"
+                      : "text-muted hover:text-ink"
+                  )}
+                >
+                  {GIT_PROVIDER_LABELS[item]}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        {sourceMode === "browse" && connection ? (
+          <div className="flex items-center gap-3 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs">
+            <span className="size-2 shrink-0 rounded-full bg-green" />
+            <span className="text-muted">
+              {GIT_PROVIDER_LABELS[provider]} connected as{" "}
+              <span className="font-mono font-medium text-ink">
+                @{connection.username}
+              </span>
+            </span>
+            <button
+              type="button"
+              disabled={disconnect.isPending}
+              onClick={() => {
+                void confirm({
+                  title: `Disconnect ${GIT_PROVIDER_LABELS[provider]}?`,
+                  description:
+                    "The saved token is removed. Repositories already imported stay as they are.",
+                  confirmLabel: "Disconnect",
+                  tone: "danger",
+                }).then((accepted) => {
+                  if (accepted) disconnect.mutate();
+                });
+              }}
+              className="inline-flex items-center gap-1 text-muted transition-colors hover:text-red disabled:opacity-50"
+            >
+              {disconnect.isPending ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Unplug className="size-3.5" strokeWidth={1.5} />
+              )}
+              Disconnect
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      {sourceMode === "browse" && connections.isLoading ? (
+        <div className="h-[640px] rounded-xl bg-elevated" />
+      ) : sourceMode === "browse" && !connection ? (
+        <Card className="max-w-2xl">
+          <CardHeader>
+            <CardTitle>Connect {GIT_PROVIDER_LABELS[provider]}</CardTitle>
+            <p className="mt-1 text-[13px] leading-5 text-muted">
+              {providerDescription(provider)} Tokens are stored encrypted and
+              reused for listing, imports, and re-imports.
+            </p>
+          </CardHeader>
+          <CardContent>
+            <form
+              className="space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                connect.mutate();
+              }}
+            >
+              <div className="space-y-1.5">
+                <Label htmlFor="provider-token">Personal access token</Label>
+                <div className="relative">
+                  <KeyRound
+                    className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint"
+                    strokeWidth={1.5}
+                  />
+                  <Input
+                    id="provider-token"
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    required
+                    minLength={8}
+                    maxLength={4096}
+                    value={token}
+                    onChange={(event) => setToken(event.target.value)}
+                    placeholder="Paste a read-only token"
+                    className="pl-9 font-mono text-[13px]"
+                  />
                 </div>
-                <div className="flex justify-end">
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    disabled={connect.isPending || token.trim().length < 8}
-                  >
-                    {connect.isPending ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : null}
-                    Connect {GIT_PROVIDER_LABELS[provider]}
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-        )
+                <p className="text-xs leading-5 text-faint">
+                  {TOKEN_HELP[provider]}
+                </p>
+              </div>
+              <div className="flex justify-end">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={connect.isPending || token.trim().length < 8}
+                >
+                  {connect.isPending ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : null}
+                  Connect {GIT_PROVIDER_LABELS[provider]}
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
       ) : null}
 
       {sourceMode === "url" ? (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
           <Card className="h-fit">
             <CardHeader>
               <CardTitle>Repository URL</CardTitle>
-              <p className="mt-1 text-[12px] leading-5 text-muted">
-                Paste a GitHub or GitLab HTTPS URL. Public repositories do not
-                need a token; private repositories use your connected account.
+              <p className="mt-1 text-xs leading-5 text-muted">
+                Paste a GitHub or GitLab HTTPS URL. Public repositories need no
+                token; private repositories use your connected account.
               </p>
             </CardHeader>
             <CardContent className="space-y-5">
               <div className="space-y-1.5">
                 <Label htmlFor="source-url">Repository URL</Label>
                 <div className="relative">
-                  <Link2 className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+                  <Link2
+                    className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint"
+                    strokeWidth={1.5}
+                  />
                   <Input
                     id="source-url"
                     type="url"
@@ -695,95 +735,93 @@ export function ImportProjectPage() {
                     value={sourceUrl}
                     onChange={(event) => updateSourceUrl(event.target.value)}
                     placeholder="https://github.com/owner/repository"
-                    className="pl-8 font-mono text-[12px]"
+                    className="pl-9 font-mono text-[13px]"
                   />
                 </div>
-                {sourceUrl.trim() && !parsedUrl ? (
-                  <p className="text-[11px] leading-5 text-red">
-                    Enter a valid HTTPS repository URL, not a file or branch
-                    URL.
-                  </p>
-                ) : null}
-                {parsedUrl ? (
-                  <p className="font-mono text-[10px] text-faint">
-                    {parsedUrl.displayPath}
-                  </p>
-                ) : null}
+                <div className="min-h-5">
+                  {sourceUrl.trim() && !parsedUrl ? (
+                    <p className="text-xs leading-5 text-red">
+                      Enter a valid HTTPS repository URL, not a file or branch
+                      URL
+                    </p>
+                  ) : parsedUrl ? (
+                    <p className="truncate font-mono text-xs leading-5 text-faint">
+                      {parsedUrl.displayPath}
+                    </p>
+                  ) : null}
+                </div>
               </div>
 
               <fieldset className="space-y-2">
-                <legend className="text-[12px] font-semibold">
+                <legend className="text-[13px] font-medium text-ink">
                   Repository access
                 </legend>
-                {[
-                  {
-                    value: "public" as const,
-                    icon: Globe,
-                    title: "Public",
-                    description:
-                      "No token needed. Artifacts imports the public remote.",
-                  },
-                  {
-                    value: "private" as const,
-                    icon: Lock,
-                    title: "Private",
-                    description:
-                      "Requires a stored provider token and secure proxy.",
-                  },
-                ].map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    onClick={() => setRepositoryVisibility(option.value)}
-                    className={cn(
-                      "flex w-full items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors",
-                      repositoryVisibility === option.value
-                        ? "border-accent bg-accent/5"
-                        : "border-line hover:border-line-strong"
-                    )}
-                  >
-                    <option.icon className="mt-0.5 size-3.5 text-muted" />
-                    <span>
-                      <span className="block text-[12px] font-semibold">
-                        {option.title}
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {[
+                    {
+                      value: "public" as const,
+                      icon: Globe,
+                      title: "Public",
+                      description: "No token needed",
+                    },
+                    {
+                      value: "private" as const,
+                      icon: Lock,
+                      title: "Private",
+                      description: "Uses stored token and proxy",
+                    },
+                  ].map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      onClick={() => setRepositoryVisibility(option.value)}
+                      className={cn(
+                        "flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors",
+                        repositoryVisibility === option.value
+                          ? "border-accent bg-accent-soft/60"
+                          : "border-line hover:border-line-strong"
+                      )}
+                    >
+                      <option.icon
+                        className="mt-0.5 size-4 shrink-0 text-muted"
+                        strokeWidth={1.5}
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-[13px] font-medium text-ink">
+                          {option.title}
+                        </span>
+                        <span className="mt-0.5 block text-xs text-muted">
+                          {option.description}
+                        </span>
                       </span>
-                      <span className="mt-0.5 block text-[11px] leading-5 text-muted">
-                        {option.description}
-                      </span>
-                    </span>
-                  </button>
-                ))}
+                    </button>
+                  ))}
+                </div>
               </fieldset>
 
               {repositoryVisibility === "private" ? (
                 !parsedUrl ? (
-                  <p className="rounded-md border border-line bg-canvas px-3 py-2 text-[11px] leading-5 text-muted">
-                    Paste a valid repository URL to use a private import.
+                  <p className="rounded-lg border border-line bg-canvas px-3 py-2.5 text-xs leading-5 text-muted">
+                    Paste a valid repository URL to configure private access
                   </p>
                 ) : !urlProvider ? (
-                  <p className="rounded-md border border-line bg-canvas px-3 py-2 text-[11px] leading-5 text-muted">
-                    Private URL imports currently support github.com and
-                    gitlab.com. Connect through Browse for a self-hosted GitLab
-                    instance.
+                  <p className="rounded-lg border border-line bg-canvas px-3 py-2.5 text-xs leading-5 text-muted">
+                    Private URL imports support github.com and gitlab.com. Use
+                    Browse for a self-hosted GitLab instance.
                   </p>
                 ) : urlConnection ? (
-                  <div className="flex items-center gap-3 rounded-lg border border-green/20 bg-green-soft px-3 py-2.5">
-                    <GitFork className="size-4 text-green" />
-                    <div>
-                      <p className="text-[12px] font-semibold">
-                        {GIT_PROVIDER_LABELS[urlProvider]} connected as{" "}
-                        <span className="font-mono">
-                          @{urlConnection.username}
-                        </span>
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-faint">
-                        This stored token will be reused for future imports.
-                      </p>
-                    </div>
+                  <div className="flex items-center gap-2.5 rounded-lg border border-green/25 bg-green-soft px-3 py-2.5 text-xs">
+                    <span className="size-2 shrink-0 rounded-full bg-green" />
+                    <span className="text-ink">
+                      {GIT_PROVIDER_LABELS[urlProvider]} connected as{" "}
+                      <span className="font-mono font-medium">
+                        @{urlConnection.username}
+                      </span>
+                    </span>
                   </div>
                 ) : (
                   <form
-                    className="space-y-3 rounded-lg border border-line bg-canvas/60 p-3"
+                    className="space-y-3 rounded-lg border border-line bg-canvas p-4"
                     onSubmit={(event) => {
                       event.preventDefault();
                       connectUrlProvider.mutate();
@@ -794,7 +832,10 @@ export function ImportProjectPage() {
                         {GIT_PROVIDER_LABELS[urlProvider]} personal access token
                       </Label>
                       <div className="relative">
-                        <KeyRound className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+                        <KeyRound
+                          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint"
+                          strokeWidth={1.5}
+                        />
                         <Input
                           id="url-provider-token"
                           type="password"
@@ -806,17 +847,17 @@ export function ImportProjectPage() {
                           value={urlToken}
                           onChange={(event) => setUrlToken(event.target.value)}
                           placeholder="Paste a read-only token"
-                          className="pl-8 font-mono text-[12px]"
+                          className="pl-9 font-mono text-[13px]"
                         />
                       </div>
-                      <p className="text-[11px] leading-5 text-faint">
-                        {TOKEN_HELP[urlProvider]} Stored encrypted and reused;
-                        you do not need to paste it for every import.
+                      <p className="text-xs leading-5 text-faint">
+                        {TOKEN_HELP[urlProvider]}
                       </p>
                     </div>
                     <Button
                       type="submit"
                       variant="secondary"
+                      size="sm"
                       disabled={
                         connectUrlProvider.isPending ||
                         urlToken.trim().length < 8
@@ -830,7 +871,7 @@ export function ImportProjectPage() {
                   </form>
                 )
               ) : (
-                <p className="rounded-md border border-green/20 bg-green-soft px-3 py-2 text-[11px] leading-5 text-green">
+                <p className="rounded-lg border border-green/25 bg-green-soft px-3 py-2.5 text-xs leading-5 text-green">
                   Public import: no personal access token required.
                 </p>
               )}
@@ -841,121 +882,172 @@ export function ImportProjectPage() {
       ) : null}
 
       {sourceMode === "browse" && connection ? (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-3">
-              <div>
-                <CardTitle>Repositories</CardTitle>
-                <p className="mt-1 text-[12px] text-muted">
-                  Repositories your token can read.
-                </p>
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+          <Card className="flex h-[640px] flex-col overflow-hidden">
+            <CardHeader className="flex shrink-0 flex-row items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <CardTitle>Repositories</CardTitle>
+                  {!repositories.isLoading ? (
+                    <span className="font-mono text-xs tabular-nums text-faint">
+                      {visibleRepositories.length}
+                      {filter.trim() ? ` of ${allRepositories.length}` : ""}
+                    </span>
+                  ) : null}
+                </div>
               </div>
-              <div className="relative w-48">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+              <div className="relative w-56 shrink-0">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint"
+                  strokeWidth={1.5}
+                />
                 <Input
                   value={filter}
                   onChange={(event) => setFilter(event.target.value)}
-                  placeholder="Filter…"
-                  className="h-8 pl-8 text-[12px]"
+                  placeholder="Filter repositories"
+                  className="h-8 pl-8 pr-7 text-[13px]"
+                  aria-label="Filter repositories"
                 />
+                {filter ? (
+                  <button
+                    type="button"
+                    onClick={() => setFilter("")}
+                    aria-label="Clear filter"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-faint hover:text-ink"
+                  >
+                    <X className="size-3.5" strokeWidth={1.5} />
+                  </button>
+                ) : null}
               </div>
             </CardHeader>
-            <CardContent className="space-y-2">
+
+            <div className="min-h-0 flex-1 overflow-y-auto">
               {repositories.isLoading ? (
-                <div className="space-y-2">
-                  {[1, 2, 3].map((key) => (
-                    <div
-                      key={key}
-                      className="h-16 animate-pulse rounded-lg bg-line/30"
-                    />
+                <div className="divide-y divide-line">
+                  {[1, 2, 3, 4, 5, 6].map((key) => (
+                    <div key={key} className="px-4 py-3.5">
+                      <div className="h-4 w-56 rounded bg-elevated" />
+                      <div className="mt-2 h-3 w-36 rounded bg-elevated" />
+                    </div>
                   ))}
                 </div>
               ) : repositories.error ? (
-                <p className="rounded-lg border border-red-soft bg-red-soft px-3 py-2 text-[12px] text-red">
-                  {errorMessage(repositories.error)}
-                </p>
-              ) : visibleRepositories.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-line px-4 py-10 text-center">
-                  <GitFork className="mx-auto size-5 text-faint" />
-                  <p className="mt-2 text-[12px] text-muted">
-                    No repositories match this view.
+                <div className="flex h-full items-center justify-center p-6">
+                  <p className="rounded-lg border border-red/25 bg-red-soft px-4 py-3 text-[13px] text-red">
+                    {errorMessage(repositories.error)}
                   </p>
                 </div>
+              ) : visibleRepositories.length === 0 ? (
+                <div className="flex h-full flex-col items-center justify-center px-6 text-center">
+                  <GitFork className="size-5 text-faint" strokeWidth={1.5} />
+                  <p className="mt-3 text-sm font-medium text-ink">
+                    {filter.trim()
+                      ? "No matching repositories"
+                      : "No repositories found"}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">
+                    {filter.trim()
+                      ? "Try a different filter or clear the search"
+                      : "Your connected token has no readable repositories on this page"}
+                  </p>
+                  {filter.trim() ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="mt-4"
+                      onClick={() => setFilter("")}
+                    >
+                      Clear filter
+                    </Button>
+                  ) : null}
+                </div>
               ) : (
-                visibleRepositories.map((repository) => (
-                  <button
-                    key={`${repository.id}:${repository.path}`}
-                    type="button"
-                    onClick={() => selectRepository(repository)}
-                    className={cn(
-                      "w-full rounded-lg border bg-surface p-3 text-left transition-colors",
-                      selected?.id === repository.id
-                        ? "border-accent ring-2 ring-accent/15"
-                        : "border-line hover:border-line-strong"
-                    )}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="truncate text-[13px] font-semibold">
-                          {repository.path}
-                        </p>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-faint">
-                          <span className="flex items-center gap-1">
-                            {repository.private ? (
-                              <Lock className="size-3" />
-                            ) : (
-                              <Globe className="size-3" />
-                            )}
-                            {repository.private ? "Private" : "Public"}
-                          </span>
-                          <span>·</span>
-                          <span className="flex items-center gap-1">
-                            <GitBranch className="size-3" />
-                            {repository.defaultBranch}
-                          </span>
-                          {repository.updatedAt ? (
-                            <>
-                              <span>·</span>
-                              <span>
-                                updated {relativeTime(repository.updatedAt)}
+                <div className="divide-y divide-line">
+                  {visibleRepositories.map((repository) => {
+                    const isSelected = selected?.id === repository.id;
+                    return (
+                      <button
+                        key={`${repository.id}:${repository.path}`}
+                        type="button"
+                        onClick={() => selectRepository(repository)}
+                        className={cn(
+                          "flex w-full items-center gap-3 border-l-2 px-4 py-3 text-left transition-colors",
+                          isSelected
+                            ? "border-l-accent bg-accent-soft/60"
+                            : "border-l-transparent hover:bg-elevated/60"
+                        )}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-ink">
+                            {repository.path}
+                          </p>
+                          <div className="mt-1 flex items-center gap-3 text-xs text-faint">
+                            <span className="inline-flex items-center gap-1">
+                              {repository.private ? (
+                                <Lock className="size-3.5" strokeWidth={1.5} />
+                              ) : (
+                                <Globe className="size-3.5" strokeWidth={1.5} />
+                              )}
+                              {repository.private ? "Private" : "Public"}
+                            </span>
+                            <span className="inline-flex min-w-0 items-center gap-1 font-mono">
+                              <GitBranch
+                                className="size-3.5 shrink-0"
+                                strokeWidth={1.5}
+                              />
+                              <span className="truncate">
+                                {repository.defaultBranch}
                               </span>
-                            </>
-                          ) : null}
+                            </span>
+                            {repository.updatedAt ? (
+                              <span className="hidden shrink-0 tabular-nums sm:inline">
+                                Updated {relativeTime(repository.updatedAt)}
+                              </span>
+                            ) : null}
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                  </button>
-                ))
+                        <Check
+                          className={cn(
+                            "size-4 shrink-0 text-accent transition-opacity",
+                            isSelected ? "opacity-100" : "opacity-0"
+                          )}
+                          strokeWidth={1.75}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
               )}
+            </div>
 
-              <div className="flex items-center justify-between border-t border-line pt-3">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={page <= 1 || repositories.isFetching}
-                  onClick={() => setPage((value) => Math.max(1, value - 1))}
-                >
-                  <ChevronLeft className="size-3.5" />
-                  Previous
-                </Button>
-                <span className="font-mono text-[10px] text-faint">
-                  Page {page}
-                </span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={
-                    !repositories.data?.hasMore || repositories.isFetching
-                  }
-                  onClick={() => setPage((value) => value + 1)}
-                >
-                  Next
-                  <ChevronRight className="size-3.5" />
-                </Button>
-              </div>
-            </CardContent>
+            <div className="flex shrink-0 items-center justify-between border-t border-line bg-canvas/50 px-4 py-2.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={page <= 1 || repositories.isFetching}
+                onClick={() => setPage((value) => Math.max(1, value - 1))}
+              >
+                <ChevronLeft className="size-4" strokeWidth={1.5} />
+                Previous
+              </Button>
+              <span className="font-mono text-xs tabular-nums text-faint">
+                Page {page}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={
+                  !repositories.data?.hasMore || repositories.isFetching
+                }
+                onClick={() => setPage((value) => value + 1)}
+              >
+                Next
+                <ChevronRight className="size-4" strokeWidth={1.5} />
+              </Button>
+            </div>
           </Card>
 
           {projectDetailsCard}

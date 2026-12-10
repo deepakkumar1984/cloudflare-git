@@ -53,6 +53,7 @@ repositoryRoutes.get(
   async (c) => {
     assertRole(c, "reporter");
     const project = c.get("project");
+    const group = c.get("group");
     const db = c.get("db");
     const branches =
       project.provisioningState === "ready"
@@ -63,7 +64,8 @@ repositoryRoutes.get(
       provisioningState: project.provisioningState,
       remote: publicGitRemote(
         project.artifactsRemote,
-        resolveAppOrigin(c.req.url, c.env.APP_URL)
+        resolveAppOrigin(c.req.url, c.env.APP_URL),
+        { groupSlug: group.slug, projectSlug: project.slug }
       ),
       branches,
       isEmpty: branches.length === 0,
@@ -264,9 +266,11 @@ repositoryRoutes.post(
       });
     }
 
-    const body = await c.req
-      .json()
-      .catch(() => ({}) as Record<string, unknown>);
+    const rawBody: unknown = await c.req.json().catch(() => ({}));
+    const body =
+      rawBody && typeof rawBody === "object"
+        ? (rawBody as Record<string, unknown>)
+        : {};
     const branchPattern = /^[A-Za-z0-9._/-]{1,255}$/;
     const branch =
       typeof body.branch === "string" &&

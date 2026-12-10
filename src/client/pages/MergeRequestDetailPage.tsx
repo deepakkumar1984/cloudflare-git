@@ -413,7 +413,7 @@ export function MergeRequestDetailPage() {
   }
 
   if (mrQuery.isLoading) {
-    return <div className="h-96 animate-pulse rounded-xl bg-line/30" />;
+    return <div className="h-96 rounded-xl bg-elevated" />;
   }
 
   if (mrQuery.error || !mr) {
@@ -704,7 +704,7 @@ export function MergeRequestDetailPage() {
               {commitsQuery.isLoading ? (
                 <div className="divide-y divide-line">
                   {[1, 2, 3].map((key) => (
-                    <div key={key} className="h-16 animate-pulse bg-line/15" />
+                    <div key={key} className="h-16 bg-elevated/60" />
                   ))}
                 </div>
               ) : commitsQuery.error ? (
@@ -767,7 +767,7 @@ export function MergeRequestDetailPage() {
               ) : null}
 
               {diffQuery.isLoading ? (
-                <div className="h-80 animate-pulse rounded-xl bg-line/30" />
+                <div className="h-80 rounded-xl bg-elevated" />
               ) : diffQuery.error ? (
                 <div className="rounded-xl border border-dashed border-line px-6 py-16 text-center">
                   <p className="text-sm font-semibold">
@@ -862,7 +862,7 @@ export function MergeRequestDetailPage() {
                       </div>
                     ) : null}
                     {patchQuery.isLoading ? (
-                      <div className="h-64 animate-pulse rounded-xl bg-line/30" />
+                      <div className="h-64 rounded-xl bg-elevated" />
                     ) : patchQuery.error ? (
                       <div className="rounded-xl border border-dashed border-line px-5 py-12 text-center text-[13px] text-muted">
                         {errorMessage(patchQuery.error)}

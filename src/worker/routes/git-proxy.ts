@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { Hono, type Context } from "hono";
-import { projects } from "@db/schema";
-import { configuredAppName } from "@shared/constants";
+import { groups, projects } from "@db/schema";
+import { SLUG_RE, configuredAppName } from "@shared/constants";
 import type { AppEnv } from "@worker/env";
 import {
   BodyTooLargeError,
@@ -10,6 +10,7 @@ import {
 } from "@worker/lib/limited-body";
 
 export const gitProxyRoutes = new Hono<AppEnv>();
+export const projectGitProxyRoutes = new Hono<AppEnv>();
 
 const NAMESPACE_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const REPO_RE = /^[a-z0-9][a-z0-9._-]{0,99}$/;
@@ -58,67 +59,52 @@ function artifactsRemoteUrl(remote: string | null): URL | null {
   }
 }
 
-/**
- * A public Git remote on the app's own domain. Artifacts only exposes
- * `<account>.artifacts.cloudflare.net`, so this transparently forwards the Git
- * smart-HTTP endpoints to the project's stored Artifacts remote. Artifacts
- * tokens still authenticate every request; the proxy never mints or stores
- * credentials.
- */
-async function handleGitProxy(c: Context<AppEnv>): Promise<Response> {
+function validateOperation(
+  c: Context<AppEnv>,
+  prefix: string
+):
+  | { ok: true; method: "GET" | "HEAD" | "POST"; operation: string }
+  | { ok: false; response: Response } {
   const method = c.req.method.toUpperCase();
   if (method !== "GET" && method !== "HEAD" && method !== "POST") {
-    return proxyError("Method not allowed", 405);
+    return { ok: false, response: proxyError("Method not allowed", 405) };
   }
 
-  const namespace = c.req.param("namespace") ?? "";
-  const repoSegment = c.req.param("repo") ?? "";
-
-  if (!NAMESPACE_RE.test(namespace) || !repoSegment.endsWith(".git")) {
-    return proxyError("Not found", 404);
+  if (!c.req.path.startsWith(prefix)) {
+    return { ok: false, response: proxyError("Not found", 404) };
   }
-
-  // Hono does not expose the unnamed trailing wildcard as a path param, so
-  // derive the Git operation from the mounted path.
-  const prefix = `/git/${namespace}/${repoSegment}/`;
-  if (!c.req.path.startsWith(prefix)) return proxyError("Not found", 404);
   const operation = c.req.path.slice(prefix.length);
-  const repoName = repoSegment.slice(0, -4);
-  if (!REPO_RE.test(repoName)) return proxyError("Not found", 404);
-
   const supported =
     method === "POST"
       ? operation === "git-upload-pack" || operation === "git-receive-pack"
       : operation === "info/refs";
-  if (!supported) return proxyError("Not found", 404);
+  if (!supported) {
+    return { ok: false, response: proxyError("Not found", 404) };
+  }
 
   if (!c.req.header("authorization")) {
-    return proxyError("Authentication required", 401, {
-      "WWW-Authenticate": `Basic realm="${configuredAppName(c.env.APP_NAME)}"`,
-    });
+    return {
+      ok: false,
+      response: proxyError("Authentication required", 401, {
+        "WWW-Authenticate": `Basic realm="${configuredAppName(c.env.APP_NAME)}"`,
+      }),
+    };
   }
 
-  if (namespace !== c.env.ARTIFACTS_NAMESPACE) {
-    return proxyError("Not found", 404);
-  }
+  return { ok: true, method, operation };
+}
 
-  const [project] = await c
-    .get("db")
-    .select({ remote: projects.artifactsRemote })
-    .from(projects)
-    .where(
-      and(
-        eq(projects.artifactsNamespace, namespace),
-        eq(projects.artifactsRepoName, repoName)
-      )
-    )
-    .limit(1);
-
-  const remote = artifactsRemoteUrl(project?.remote ?? null);
-  if (!remote) return proxyError("Not found", 404);
+async function forwardToArtifactsRemote(
+  c: Context<AppEnv>,
+  method: "GET" | "HEAD" | "POST",
+  operation: string,
+  target: { remote: string | null; repoName: string } | undefined
+): Promise<Response> {
+  const remote = artifactsRemoteUrl(target?.remote ?? null);
+  if (!remote || !target) return proxyError("Not found", 404);
 
   const remotePath = remote.pathname.replace(/\/+$/, "");
-  if (!remotePath.endsWith(`/${repoName}.git`)) {
+  if (!remotePath.endsWith(`/${target.repoName}.git`)) {
     return proxyError("Not found", 404);
   }
 
@@ -145,12 +131,21 @@ async function handleGitProxy(c: Context<AppEnv>): Promise<Response> {
 
   let response: Response;
   try {
-    response = await fetch(upstream, {
-      method,
-      headers,
-      body: method === "POST" ? capBody(c.req.raw.body) : undefined,
-      redirect: "manual",
-    });
+    response = await fetch(
+      upstream,
+      method === "POST"
+        ? {
+            method,
+            headers,
+            body: capBody(c.req.raw.body),
+            redirect: "manual",
+          }
+        : {
+            method,
+            headers,
+            redirect: "manual",
+          }
+    );
   } catch (error) {
     if (error instanceof BodyTooLargeError) {
       return proxyError("Request body is too large", 413);
@@ -171,4 +166,96 @@ async function handleGitProxy(c: Context<AppEnv>): Promise<Response> {
   });
 }
 
-gitProxyRoutes.all("/:namespace/:repo/*", handleGitProxy);
+/**
+ * Legacy Artifacts-shaped Git proxy at `/git/<namespace>/<repo>.git/*`. Kept so
+ * existing clones continue working alongside `/<group>/<project>.git`.
+ */
+async function handleLegacyGitProxy(c: Context<AppEnv>): Promise<Response> {
+  const namespace = c.req.param("namespace") ?? "";
+  const repoSegment = c.req.param("repo") ?? "";
+
+  if (!NAMESPACE_RE.test(namespace) || !repoSegment.endsWith(".git")) {
+    return proxyError("Not found", 404);
+  }
+  const repoName = repoSegment.slice(0, -4);
+  if (!REPO_RE.test(repoName)) return proxyError("Not found", 404);
+
+  // Hono does not expose the unnamed trailing wildcard as a path param, so
+  // derive the Git operation from the mounted path.
+  const validated = validateOperation(c, `/git/${namespace}/${repoSegment}/`);
+  if (!validated.ok) return validated.response;
+
+  if (namespace !== c.env.ARTIFACTS_NAMESPACE) {
+    return proxyError("Not found", 404);
+  }
+
+  const [project] = await c
+    .get("db")
+    .select({ remote: projects.artifactsRemote })
+    .from(projects)
+    .where(
+      and(
+        eq(projects.artifactsNamespace, namespace),
+        eq(projects.artifactsRepoName, repoName)
+      )
+    )
+    .limit(1);
+
+  return forwardToArtifactsRemote(
+    c,
+    validated.method,
+    validated.operation,
+    project ? { remote: project.remote, repoName } : undefined
+  );
+}
+
+/**
+ * Clean project-slug Git remote at `/<groupSlug>/<projectSlug>.git/*`.
+ * Resolves the group and project in D1 and transparently forwards Git
+ * smart-HTTP endpoints to the project's stored Artifacts remote. Artifacts
+ * tokens still authenticate every request; the proxy never mints or stores
+ * credentials.
+ */
+async function handleProjectGitProxy(c: Context<AppEnv>): Promise<Response> {
+  const rawGroupSlug = c.req.param("groupSlug") ?? "";
+  const repoSegment = c.req.param("repo") ?? "";
+  if (!repoSegment.endsWith(".git")) {
+    return proxyError("Not found", 404);
+  }
+
+  const groupSlug = rawGroupSlug.toLowerCase();
+  const projectSlug = repoSegment.slice(0, -4).toLowerCase();
+  if (!SLUG_RE.test(groupSlug) || !SLUG_RE.test(projectSlug)) {
+    return proxyError("Not found", 404);
+  }
+
+  const validated = validateOperation(c, `/${rawGroupSlug}/${repoSegment}/`);
+  if (!validated.ok) return validated.response;
+
+  const [project] = await c
+    .get("db")
+    .select({
+      remote: projects.artifactsRemote,
+      namespace: projects.artifactsNamespace,
+      repoName: projects.artifactsRepoName,
+    })
+    .from(projects)
+    .innerJoin(groups, eq(projects.groupId, groups.id))
+    .where(and(eq(groups.slug, groupSlug), eq(projects.slug, projectSlug)))
+    .limit(1);
+
+  if (!project || project.namespace !== c.env.ARTIFACTS_NAMESPACE) {
+    return proxyError("Not found", 404);
+  }
+
+  return forwardToArtifactsRemote(c, validated.method, validated.operation, {
+    remote: project.remote,
+    repoName: project.repoName,
+  });
+}
+
+gitProxyRoutes.all("/:namespace/:repo/*", handleLegacyGitProxy);
+projectGitProxyRoutes.all(
+  "/:groupSlug/:repo{.+\\.git}/*",
+  handleProjectGitProxy
+);

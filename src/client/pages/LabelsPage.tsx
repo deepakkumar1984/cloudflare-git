@@ -116,7 +116,7 @@ export function LabelsPage() {
         {labels.isLoading ? (
           <div className="divide-y divide-line">
             {[1, 2, 3].map((key) => (
-              <div key={key} className="h-16 animate-pulse bg-line/15" />
+              <div key={key} className="h-16 bg-elevated/60" />
             ))}
           </div>
         ) : (labels.data?.labels.length ?? 0) === 0 ? (

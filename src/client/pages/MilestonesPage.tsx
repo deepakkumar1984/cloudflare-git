@@ -128,10 +128,7 @@ export function MilestonesPage() {
       {milestones.isLoading ? (
         <div className="grid gap-4 md:grid-cols-2">
           {[1, 2].map((key) => (
-            <div
-              key={key}
-              className="h-40 animate-pulse rounded-xl bg-line/30"
-            />
+            <div key={key} className="h-40 rounded-xl bg-elevated" />
           ))}
         </div>
       ) : (milestones.data?.milestones.length ?? 0) === 0 ? (

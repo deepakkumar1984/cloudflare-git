@@ -34,8 +34,8 @@ import { ThemeToggle } from "./ThemeToggle";
 
 function navClass({ isActive }: { isActive: boolean }) {
   return cn(
-    "group flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium text-muted transition-colors hover:bg-canvas hover:text-ink",
-    isActive && "bg-canvas text-ink"
+    "group flex h-8 items-center gap-2 rounded-lg px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-elevated hover:text-ink",
+    isActive && "bg-elevated text-ink"
   );
 }
 
@@ -47,13 +47,11 @@ function TodoBell() {
       to="/todos"
       aria-label={count > 0 ? `To do, ${count} pending` : "To do"}
       title="To do"
-      className="relative flex size-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-canvas hover:text-ink"
+      className="relative flex size-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-elevated hover:text-ink"
     >
-      <Bell className="size-4" />
+      <Bell className="size-4" strokeWidth={1.5} />
       {count > 0 ? (
-        <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 font-mono text-[9px] font-medium text-white dark:text-[#241608]">
-          {count > 9 ? "9+" : count}
-        </span>
+        <span className="absolute right-1 top-1 size-2 rounded-full bg-accent" />
       ) : null}
     </NavLink>
   );
@@ -72,21 +70,18 @@ function GroupLink({
       onClick={onNavigate}
       className={({ isActive }) =>
         cn(
-          "group flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] text-muted transition-colors hover:bg-canvas hover:text-ink",
-          isActive && "bg-canvas text-ink"
+          "group flex h-8 items-center gap-2 rounded-lg px-2.5 text-[13px] text-muted transition-colors hover:bg-elevated hover:text-ink",
+          isActive && "bg-elevated font-medium text-ink"
         )
       }
       title={group.name}
     >
       {group.personal ? (
-        <UserRound className="size-3.5 shrink-0 text-faint" />
+        <UserRound className="size-4 shrink-0 text-faint" strokeWidth={1.5} />
       ) : (
-        <Users className="size-3.5 shrink-0 text-faint" />
+        <Users className="size-4 shrink-0 text-faint" strokeWidth={1.5} />
       )}
       <span className="truncate">{group.name}</span>
-      {group.role === "owner" ? (
-        <span className="ml-auto size-1.5 rounded-full bg-accent/70" />
-      ) : null}
     </NavLink>
   );
 }
@@ -100,6 +95,7 @@ function SidebarContent({
 }) {
   const appName = useAppName();
   const { data, isLoading } = useMe();
+  const todoCount = useTodoCount().data?.count ?? 0;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -114,68 +110,76 @@ function SidebarContent({
 
   return (
     <div className="flex h-full flex-col bg-surface">
-      <div className="flex items-center gap-2 px-5 pb-4 pt-5">
+      <div className="flex h-14 items-center gap-2.5 px-4">
         <NavLink
           to="/"
-          className="flex items-center gap-2"
+          className="flex items-center gap-2.5"
           onClick={onNavigate}
         >
-          <img src="/mark.svg" alt="" className="size-8 rounded-[9px]" />
-          <span className="font-display text-[22px] font-semibold leading-none tracking-[-0.03em] text-ink">
-            {appName}
-          </span>
+          <img src="/mark.svg" alt="" className="size-7 rounded-lg" />
+          <span className="text-[15px] font-semibold text-ink">{appName}</span>
         </NavLink>
       </div>
 
-      <div className="px-3 pb-1">
+      <div className="px-3 pb-3">
         <button
           type="button"
           onClick={() => {
             onNavigate?.();
             onOpenPalette?.();
           }}
-          className="flex w-full items-center gap-2.5 rounded-md border border-line bg-canvas px-2.5 py-2 text-[13px] text-muted transition-colors hover:border-line-strong hover:text-ink"
+          className="flex h-9 w-full items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 text-[13px] text-muted transition-colors hover:border-line-strong hover:text-ink"
         >
-          <Search className="size-4 shrink-0 text-faint" />
-          <span className="flex-1 text-left">Search or jump to…</span>
+          <Search className="size-4 shrink-0 text-faint" strokeWidth={1.5} />
+          <span className="flex-1 text-left">Search</span>
           <Kbd>⌘K</Kbd>
         </button>
       </div>
 
-      <div className="px-3">
+      <nav className="space-y-0.5 px-3">
         <NavLink to="/" end className={navClass} onClick={onNavigate}>
-          <LayoutDashboard className="size-4" />
+          <LayoutDashboard className="size-4 shrink-0" strokeWidth={1.5} />
           Dashboard
         </NavLink>
-        <NavLink to="/groups" className={navClass} onClick={onNavigate}>
-          <Users className="size-4" />
+        <NavLink to="/groups" end className={navClass} onClick={onNavigate}>
+          <Users className="size-4 shrink-0" strokeWidth={1.5} />
           Groups
         </NavLink>
-        <NavLink to="/search" className={navClass} onClick={onNavigate}>
-          <Search className="size-4" />
-          Search
-          <Kbd className="ml-auto">/</Kbd>
+        <NavLink to="/todos" className={navClass} onClick={onNavigate}>
+          <Bell className="size-4 shrink-0" strokeWidth={1.5} />
+          <span className="flex-1">To do</span>
+          {todoCount > 0 ? (
+            <span className="font-mono text-xs tabular-nums text-accent-strong">
+              {todoCount > 99 ? "99+" : todoCount}
+            </span>
+          ) : null}
         </NavLink>
-      </div>
+        <NavLink to="/search" className={navClass} onClick={onNavigate}>
+          <Search className="size-4 shrink-0" strokeWidth={1.5} />
+          <span className="flex-1">Search</span>
+          <Kbd>/</Kbd>
+        </NavLink>
+      </nav>
 
-      <div className="mt-6 flex items-center justify-between px-5">
-        <span className="mono-label">Your groups</span>
+      <div className="mt-6 flex items-center justify-between px-5 pb-2">
+        <span className="mono-label">Groups</span>
         <NavLink
           to="/groups/new"
           onClick={onNavigate}
-          className="rounded p-1 text-faint transition-colors hover:bg-canvas hover:text-ink"
+          className="flex size-6 items-center justify-center rounded-md text-faint transition-colors hover:bg-elevated hover:text-ink"
           title="New group"
+          aria-label="New group"
         >
-          <Plus className="size-3.5" />
+          <Plus className="size-4" strokeWidth={1.5} />
         </NavLink>
       </div>
 
-      <div className="mt-2 flex-1 space-y-0.5 overflow-y-auto px-3 pb-4">
+      <div className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4">
         {isLoading
           ? [1, 2, 3].map((key) => (
               <div
                 key={key}
-                className="mx-2.5 my-2 h-5 animate-pulse rounded bg-line/60"
+                className="mx-2.5 my-1.5 h-6 rounded bg-elevated"
               />
             ))
           : groups.map((group) => (
@@ -183,39 +187,46 @@ function SidebarContent({
             ))}
         {!isLoading && groups.length === 0 ? (
           <p className="px-2.5 py-2 text-xs leading-5 text-faint">
-            Create a group to start organizing projects.
+            Create a group to organize projects
           </p>
         ) : null}
       </div>
 
       <div className="border-t border-line p-3">
-        <div className="flex items-center gap-1 px-1 pb-2">
-          <TodoBell />
-          <ThemeToggle />
+        <div className="mb-2 flex items-center justify-between gap-1">
           <NavLink
             to="/settings"
             onClick={onNavigate}
-            className="flex h-8 items-center gap-2 rounded-md px-2 text-xs text-muted transition-colors hover:bg-canvas hover:text-ink"
+            className={({ isActive }) =>
+              cn(
+                "flex h-8 flex-1 items-center gap-2 rounded-lg px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-elevated hover:text-ink",
+                isActive && "bg-elevated text-ink"
+              )
+            }
           >
-            <Settings className="size-3.5" />
+            <Settings className="size-4 shrink-0" strokeWidth={1.5} />
             Settings
           </NavLink>
+          <ThemeToggle />
         </div>
 
         {user ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button className="flex w-full items-center gap-2.5 rounded-lg border border-transparent px-2 py-2 text-left transition-colors hover:border-line hover:bg-canvas">
+              <button className="flex w-full items-center gap-2.5 rounded-lg border border-transparent px-2 py-2 text-left transition-colors hover:border-line hover:bg-elevated">
                 <Avatar name={user.name} src={user.image} className="size-8" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-medium text-ink">
                     {user.name}
                   </p>
-                  <p className="truncate text-[11px] text-faint">
+                  <p className="truncate font-mono text-xs text-faint">
                     @{user.displayUsername || user.username || "user"}
                   </p>
                 </div>
-                <ChevronsUpDown className="size-3.5 text-faint" />
+                <ChevronsUpDown
+                  className="size-4 shrink-0 text-faint"
+                  strokeWidth={1.5}
+                />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top" className="w-56">
@@ -223,18 +234,18 @@ function SidebarContent({
               <DropdownMenuSeparator />
               <DropdownMenuItem asChild>
                 <NavLink to="/settings" onClick={onNavigate}>
-                  <Settings className="size-4" />
+                  <Settings className="size-4" strokeWidth={1.5} />
                   Account settings
                 </NavLink>
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={signOut}>
-                <LogOut className="size-4" />
+                <LogOut className="size-4" strokeWidth={1.5} />
                 Sign out
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         ) : (
-          <div className="h-12 animate-pulse rounded-lg bg-line/50" />
+          <div className="h-12 rounded-lg bg-elevated" />
         )}
       </div>
     </div>
@@ -290,24 +301,24 @@ export function AppShell() {
 
   return (
     <div className="flex h-dvh min-h-0 overflow-hidden">
-      <aside className="hidden h-full w-[248px] shrink-0 border-r border-line lg:block">
+      <aside className="hidden h-full w-64 shrink-0 border-r border-line lg:block">
         <SidebarContent onOpenPalette={openPalette} />
       </aside>
 
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-canvas px-3 lg:hidden">
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-surface px-4 lg:hidden">
           <button
-            className="rounded-md p-2 text-muted hover:bg-surface hover:text-ink"
+            className="rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
             onClick={() => setMobileOpen(true)}
             aria-label="Open navigation"
           >
-            <Menu className="size-5" />
+            <Menu className="size-4" strokeWidth={1.5} />
           </button>
           <NavLink to="/" className="flex items-center gap-2">
             <img src="/mark.svg" alt="" className="size-7 rounded-lg" />
-            <span className="font-display text-lg font-semibold tracking-tight">
+            <span className="text-[15px] font-semibold text-ink">
               {appName}
             </span>
           </NavLink>
@@ -316,10 +327,10 @@ export function AppShell() {
             <button
               type="button"
               onClick={openPalette}
-              className="rounded-md p-2 text-muted transition-colors hover:bg-surface hover:text-ink"
-              aria-label="Search or jump to"
+              className="flex size-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-elevated hover:text-ink"
+              aria-label="Search"
             >
-              <Search className="size-5" />
+              <Search className="size-4" strokeWidth={1.5} />
             </button>
             <ThemeToggle />
           </div>
@@ -328,17 +339,17 @@ export function AppShell() {
         {mobileOpen ? (
           <div className="fixed inset-0 z-50 lg:hidden">
             <button
-              className="absolute inset-0 bg-[#0d0b08]/50 backdrop-blur-[2px]"
+              className="absolute inset-0 bg-black/45"
               onClick={closeMobile}
               aria-label="Close navigation"
             />
-            <div className="absolute inset-y-0 left-0 w-[280px] border-r border-line bg-surface shadow-2xl">
+            <div className="absolute inset-y-0 left-0 w-72 border-r border-line bg-surface shadow-xl">
               <button
-                className="absolute right-3 top-4 z-10 rounded-md p-2 text-muted hover:bg-canvas hover:text-ink"
+                className="absolute right-3 top-3.5 z-10 rounded-lg p-2 text-muted hover:bg-elevated hover:text-ink"
                 onClick={closeMobile}
                 aria-label="Close navigation"
               >
-                <X className="size-4" />
+                <X className="size-4" strokeWidth={1.5} />
               </button>
               <SidebarContent
                 onNavigate={closeMobile}
@@ -348,11 +359,12 @@ export function AppShell() {
           </div>
         ) : null}
 
-        <main className="min-h-0 w-full flex-1 overflow-y-auto">
+        <main className="min-h-0 w-full flex-1 overflow-y-auto [scrollbar-gutter:stable]">
           <div
             className={cn(
-              "flex min-h-full flex-col",
-              !projectRoute && "px-4 py-3"
+              "flex min-h-full w-full flex-col",
+              !projectRoute &&
+                "mx-auto max-w-[1440px] px-4 py-5 sm:px-6 sm:py-6"
             )}
           >
             <Outlet />

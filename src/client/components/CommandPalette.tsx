@@ -326,9 +326,9 @@ export function CommandPalette({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="animate-overlay-in fixed inset-0 z-50 bg-[#0d0b08]/40 backdrop-blur-[2px]" />
+        <DialogPrimitive.Overlay className="animate-overlay-in fixed inset-0 z-50 bg-black/45" />
         <DialogPrimitive.Content
-          className="animate-dialog-in fixed left-1/2 top-[12vh] z-50 w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-xl border border-line bg-surface shadow-2xl focus:outline-none"
+          className="animate-dialog-in fixed left-1/2 top-[12vh] z-50 w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-2xl border border-line bg-surface shadow-xl focus:outline-none"
           onKeyDown={onKeyDown}
         >
           <DialogPrimitive.Title className="sr-only">
@@ -338,29 +338,32 @@ export function CommandPalette({
             Search pages, projects, issues, and merge requests
           </DialogPrimitive.Description>
           <div className="flex items-center gap-2.5 border-b border-line px-4">
-            <Search className="size-4 shrink-0 text-faint" />
+            <Search className="size-4 shrink-0 text-faint" strokeWidth={1.5} />
             <input
               autoFocus
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search or jump to…"
+              placeholder="Search"
               className="h-12 min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-faint"
               aria-label="Command palette search"
             />
             <Kbd>esc</Kbd>
           </div>
 
-          <div ref={listRef} className="max-h-[52vh] overflow-y-auto p-2">
+          <div
+            ref={listRef}
+            className="h-[360px] max-h-[52vh] overflow-y-auto p-2"
+          >
             {flat.length === 0 ? (
-              <p className="px-3 py-10 text-center text-[13px] text-muted">
+              <div className="flex h-full items-center justify-center px-4 text-center text-[13px] text-muted">
                 {trimmed.length >= 2 && search.isLoading
                   ? "Searching…"
-                  : "No matches. Try a different term."}
-              </p>
+                  : "No matching pages or records"}
+              </div>
             ) : (
               sections.map((section) => (
-                <div key={section.title} className="mb-1 last:mb-0">
-                  <p className="mono-label px-3 pb-1 pt-2">{section.title}</p>
+                <div key={section.title} className="mb-2 last:mb-0">
+                  <p className="mono-label px-2.5 pb-1 pt-2">{section.title}</p>
                   {section.items.map((item) => {
                     cursor += 1;
                     const index = cursor;
@@ -373,22 +376,31 @@ export function CommandPalette({
                         onMouseEnter={() => setActive(index)}
                         onClick={() => select(item)}
                         className={cn(
-                          "flex w-full items-center gap-3 rounded-md px-3 py-2 text-left transition-colors",
-                          active === index ? "bg-canvas text-ink" : "text-muted"
+                          "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors",
+                          active === index
+                            ? "bg-elevated text-ink"
+                            : "text-muted"
                         )}
                       >
-                        <Icon className="size-4 shrink-0 text-faint" />
+                        <Icon
+                          className="size-4 shrink-0 text-faint"
+                          strokeWidth={1.5}
+                        />
                         <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
                           {item.label}
                         </span>
                         {item.hint ? (
-                          <span className="shrink-0 font-mono text-[11px] text-faint">
+                          <span className="shrink-0 font-mono text-xs tabular-nums text-faint">
                             {item.hint}
                           </span>
                         ) : null}
-                        {active === index ? (
-                          <CornerDownLeft className="size-3.5 shrink-0 text-faint" />
-                        ) : null}
+                        <CornerDownLeft
+                          className={cn(
+                            "size-3.5 shrink-0 text-faint transition-opacity",
+                            active === index ? "opacity-100" : "opacity-0"
+                          )}
+                          strokeWidth={1.5}
+                        />
                       </button>
                     );
                   })}
@@ -397,18 +409,18 @@ export function CommandPalette({
             )}
           </div>
 
-          <div className="flex items-center gap-4 border-t border-line bg-canvas/50 px-4 py-2 text-[11px] text-faint">
+          <div className="flex items-center gap-4 border-t border-line bg-canvas px-4 py-2 text-xs text-faint">
             <span className="flex items-center gap-1.5">
               <Kbd>↑</Kbd>
               <Kbd>↓</Kbd>
-              navigate
+              Navigate
             </span>
             <span className="flex items-center gap-1.5">
               <Kbd>↵</Kbd>
-              open
+              Open
             </span>
-            <span className="ml-auto flex items-center gap-1.5">
-              <ListChecks className="size-3.5" />
+            <span className="ml-auto flex items-center gap-1.5 font-mono">
+              <ListChecks className="size-3.5" strokeWidth={1.5} />
               {project ? project.projectSlug : "All projects"}
             </span>
           </div>

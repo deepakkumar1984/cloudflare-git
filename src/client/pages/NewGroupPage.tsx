@@ -44,16 +44,18 @@ export function NewGroupPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto w-full max-w-3xl">
       <Link
         to="/groups"
-        className="mb-6 inline-flex items-center gap-1.5 text-[12px] font-medium text-muted transition-colors hover:text-ink"
+        className="mb-5 inline-flex items-center gap-1.5 text-xs font-medium text-muted transition-colors hover:text-ink"
       >
-        <ArrowLeft className="size-3.5" />
+        <ArrowLeft className="size-3.5" strokeWidth={1.5} />
         All groups
       </Link>
 
-      <h1 className="mb-6 text-lg font-semibold tracking-tight">New group</h1>
+      <h1 className="mb-5 text-xl font-medium tracking-[-0.015em] text-ink">
+        New group
+      </h1>
 
       <form onSubmit={submit} className="space-y-7">
         <div className="rounded-xl border border-line bg-surface p-5 shadow-card sm:p-6">

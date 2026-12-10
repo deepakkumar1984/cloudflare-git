@@ -117,21 +117,21 @@ export function ReleasesPage() {
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-base font-semibold tracking-tight">
-          Releases
-          <span className="ml-2 font-normal text-faint">
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="text-lg font-medium text-ink">Releases</h1>
+          <span className="font-mono text-xs tabular-nums text-faint">
             {releaseList.length} total
           </span>
-        </h1>
+        </div>
         {canManage ? (
           <Button variant="primary" size="sm" onClick={() => openCreate()}>
-            <Plus className="size-4" />
+            <Plus className="size-4" strokeWidth={1.5} />
             New release
           </Button>
         ) : null}
       </header>
 
-      <div className="flex rounded-lg border border-line bg-canvas p-0.5">
+      <div className="inline-flex rounded-lg border border-line bg-elevated p-0.5">
         {(
           [
             ["releases", "Releases"],
@@ -144,13 +144,13 @@ export function ReleasesPage() {
             onClick={() => setTab(value)}
             disabled={value === "tags" && !canReadGit}
             className={cn(
-              "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+              "flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
               tab === value
-                ? "bg-surface text-ink shadow-sm"
+                ? "bg-surface text-ink shadow-card"
                 : "text-muted hover:text-ink"
             )}
           >
-            <Tag className="size-3.5" />
+            <Tag className="size-3.5" strokeWidth={1.5} />
             {label}
           </button>
         ))}
@@ -160,10 +160,7 @@ export function ReleasesPage() {
         releases.isLoading ? (
           <div className="space-y-3">
             {[1, 2].map((key) => (
-              <div
-                key={key}
-                className="h-32 animate-pulse rounded-xl bg-line/30"
-              />
+              <div key={key} className="h-32 rounded-xl bg-elevated" />
             ))}
           </div>
         ) : releaseList.length === 0 ? (
@@ -271,7 +268,7 @@ export function ReleasesPage() {
           description="Tags are repository metadata. Ask for reporter access to browse them."
         />
       ) : tags.isLoading ? (
-        <div className="h-48 animate-pulse rounded-xl bg-line/30" />
+        <div className="h-48 rounded-xl bg-elevated" />
       ) : tagList.length === 0 ? (
         <EmptyState
           icon={Tag}

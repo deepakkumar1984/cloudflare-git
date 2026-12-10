@@ -73,14 +73,16 @@ export function TodosPage() {
   });
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-4">
+    <div className="mx-auto w-full max-w-3xl space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold tracking-tight">
-          To do
-          <span className="ml-2 font-normal text-faint">
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="text-xl font-medium tracking-[-0.015em] text-ink">
+            To do
+          </h1>
+          <span className="font-mono text-xs tabular-nums text-faint">
             {pendingCount} pending
           </span>
-        </h1>
+        </div>
         {tab === "pending" && pendingCount > 0 ? (
           <Button
             variant="secondary"
@@ -91,14 +93,14 @@ export function TodosPage() {
             {doneAll.isPending ? (
               <Loader2 className="size-4 animate-spin" />
             ) : (
-              <Check className="size-4" />
+              <Check className="size-4" strokeWidth={1.5} />
             )}
             Mark all done
           </Button>
         ) : null}
       </header>
 
-      <div className="flex rounded-lg border border-line bg-canvas p-0.5">
+      <div className="inline-flex rounded-lg border border-line bg-elevated p-0.5">
         {(
           [
             ["pending", "Pending"],
@@ -110,9 +112,9 @@ export function TodosPage() {
             type="button"
             onClick={() => setTab(value)}
             className={cn(
-              "rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors",
+              "h-8 rounded-md px-3 text-[13px] font-medium transition-colors",
               tab === value
-                ? "bg-surface text-ink shadow-sm"
+                ? "bg-surface text-ink shadow-card"
                 : "text-muted hover:text-ink"
             )}
           >
@@ -121,101 +123,101 @@ export function TodosPage() {
         ))}
       </div>
 
-      {todos.isLoading ? (
-        <div className="space-y-2">
-          {[1, 2, 3].map((key) => (
-            <div
-              key={key}
-              className="h-16 animate-pulse rounded-xl bg-line/30"
-            />
-          ))}
-        </div>
-      ) : list.length === 0 ? (
-        <EmptyState
-          icon={Inbox}
-          title={tab === "pending" ? "Nothing to do" : "No completed to-dos"}
-          description={
-            tab === "pending"
-              ? "Assignments, review requests, and mentions will show up here."
-              : "To-dos you mark done will appear here."
-          }
-        />
-      ) : (
-        <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
-          <div className="divide-y divide-line">
-            {list.map((todo) => (
-              <div
-                key={todo.id}
-                className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-canvas/50"
-              >
-                {todo.actor ? (
-                  <Avatar
-                    name={todo.actor.name}
-                    src={todo.actor.image}
-                    className="size-8 shrink-0"
-                  />
-                ) : (
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-line bg-canvas text-faint">
-                    <TodoIcon todo={todo} />
-                  </span>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] text-muted">
-                    <span className="font-medium text-ink">
-                      {todo.actor?.name ?? "Someone"}
-                    </span>{" "}
-                    {todoText(todo)}
-                  </p>
-                  <p className="mt-0.5 truncate text-[11px] text-faint">
-                    <Link
-                      to={todoLink(todo)}
-                      className="font-medium text-muted hover:text-accent"
-                    >
-                      {todo.project.name}
-                    </Link>{" "}
-                    · {relativeTime(todo.createdAt)}
-                  </p>
-                </div>
-                <Link
-                  to={todoLink(todo)}
-                  className="hidden shrink-0 items-center gap-1 font-mono text-[11px] text-faint hover:text-ink sm:flex"
-                >
-                  <TodoIcon todo={todo} />
-                  {todo.targetType === "issue" ? "#" : "!"}
-                  {todo.targetIid}
-                </Link>
-                {todo.state === "pending" ? (
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Mark done"
-                    title="Mark done"
-                    disabled={setState.isPending}
-                    onClick={() =>
-                      setState.mutate({ id: todo.id, state: "done" })
-                    }
-                  >
-                    <Check className="size-4" />
-                  </Button>
-                ) : (
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Restore to-do"
-                    title="Restore"
-                    disabled={setState.isPending}
-                    onClick={() =>
-                      setState.mutate({ id: todo.id, state: "pending" })
-                    }
-                  >
-                    <RotateCcw className="size-3.5" />
-                  </Button>
-                )}
-              </div>
+      <div className="min-h-[280px]">
+        {todos.isLoading ? (
+          <div className="space-y-2">
+            {[1, 2, 3].map((key) => (
+              <div key={key} className="h-16 rounded-xl bg-elevated" />
             ))}
           </div>
-        </div>
-      )}
+        ) : list.length === 0 ? (
+          <EmptyState
+            icon={Inbox}
+            className="min-h-[240px]"
+            title={tab === "pending" ? "Nothing to do" : "No completed to-dos"}
+            description={
+              tab === "pending"
+                ? "Assignments, review requests, and mentions appear here"
+                : "To-dos you mark done appear here"
+            }
+          />
+        ) : (
+          <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+            <div className="divide-y divide-line">
+              {list.map((todo) => (
+                <div
+                  key={todo.id}
+                  className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-elevated/60"
+                >
+                  {todo.actor ? (
+                    <Avatar
+                      name={todo.actor.name}
+                      src={todo.actor.image}
+                      className="size-8 shrink-0"
+                    />
+                  ) : (
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-line bg-canvas text-faint">
+                      <TodoIcon todo={todo} />
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] text-muted">
+                      <span className="font-medium text-ink">
+                        {todo.actor?.name ?? "Someone"}
+                      </span>{" "}
+                      {todoText(todo)}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs tabular-nums text-faint">
+                      <Link
+                        to={todoLink(todo)}
+                        className="font-medium text-muted hover:text-accent"
+                      >
+                        {todo.project.name}
+                      </Link>{" "}
+                      · {relativeTime(todo.createdAt)}
+                    </p>
+                  </div>
+                  <Link
+                    to={todoLink(todo)}
+                    className="hidden shrink-0 items-center gap-1 font-mono text-xs tabular-nums text-faint hover:text-ink sm:flex"
+                  >
+                    <TodoIcon todo={todo} />
+                    {todo.targetType === "issue" ? "#" : "!"}
+                    {todo.targetIid}
+                  </Link>
+                  {todo.state === "pending" ? (
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Mark done"
+                      title="Mark done"
+                      disabled={setState.isPending}
+                      onClick={() =>
+                        setState.mutate({ id: todo.id, state: "done" })
+                      }
+                    >
+                      <Check className="size-4" strokeWidth={1.5} />
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Restore to-do"
+                      title="Restore"
+                      disabled={setState.isPending}
+                      onClick={() =>
+                        setState.mutate({ id: todo.id, state: "pending" })
+                      }
+                    >
+                      <RotateCcw className="size-4" strokeWidth={1.5} />
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -33,9 +33,9 @@ export function useProjectContext(): ProjectPageResponse {
 
 function tabClass({ isActive }: { isActive: boolean }) {
   return cn(
-    "relative flex h-9 shrink-0 items-center gap-1.5 px-3 text-[12px] font-medium text-muted transition-colors hover:text-ink",
+    "relative flex h-10 shrink-0 items-center gap-1.5 px-3 text-[13px] font-medium text-muted transition-colors hover:text-ink",
     isActive &&
-      "text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-accent"
+      "text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-accent"
   );
 }
 
@@ -86,23 +86,23 @@ export function ProjectLayout() {
 
   if (isLoading) {
     return (
-      <div className="space-y-5">
-        <div className="h-28 animate-pulse rounded-xl bg-line/40" />
-        <div className="h-11 animate-pulse rounded-lg bg-line/30" />
-        <div className="h-64 animate-pulse rounded-xl bg-line/30" />
+      <div className="space-y-4 px-6 py-5">
+        <div className="h-24 rounded-xl bg-elevated" />
+        <div className="h-10 rounded-lg bg-elevated" />
+        <div className="h-64 rounded-xl bg-elevated" />
       </div>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="rounded-xl border border-dashed border-line px-6 py-20 text-center">
-        <Lock className="mx-auto size-7 text-faint" />
-        <h1 className="mt-4 text-sm font-semibold">Project not found</h1>
+      <div className="m-6 rounded-xl border border-dashed border-line px-6 py-20 text-center">
+        <Lock className="mx-auto size-5 text-faint" strokeWidth={1.5} />
+        <h1 className="mt-3 text-sm font-medium">Project not found</h1>
         <p className="mt-1 text-[13px] text-muted">
-          It may be private, archived, or the link may be wrong.
+          It may be private, archived, or the link may be wrong
         </p>
-        <Button asChild variant="secondary" className="mt-5">
+        <Button asChild variant="secondary" className="mt-4">
           <Link to="/groups">Back to groups</Link>
         </Button>
       </div>
@@ -113,22 +113,22 @@ export function ProjectLayout() {
 
   return (
     <div className="flex min-h-full flex-col">
-      <header className="sticky top-0 z-20 border-b border-line bg-canvas/95 backdrop-blur-md">
-        <div className="flex items-center justify-between gap-3 px-4 py-2">
+      <header className="sticky top-0 z-20 border-b border-line bg-surface">
+        <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <Link
               to={`/groups/${group.slug}`}
-              className="max-w-[34%] truncate text-[13px] text-muted transition-colors hover:text-ink"
+              className="max-w-[34%] truncate font-mono text-xs text-muted transition-colors hover:text-ink"
             >
               {group.slug}
             </Link>
             <span className="text-faint">/</span>
-            <h1 className="min-w-0 truncate text-[15px] font-semibold tracking-tight">
+            <h1 className="min-w-0 truncate text-base font-medium text-ink">
               {project.name}
             </h1>
             {project.archivedAt ? (
               <Badge tone="red">
-                <Archive className="size-3" />
+                <Archive className="size-3" strokeWidth={1.5} />
                 Archived
               </Badge>
             ) : null}
@@ -137,21 +137,21 @@ export function ProjectLayout() {
             ) : null}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-2">
             {data.canReadGit ? (
               <Button
                 variant="secondary"
                 size="sm"
                 onClick={() => setCloneOpen(true)}
               >
-                <GitBranch className="size-4" />
+                <GitBranch className="size-4" strokeWidth={1.5} />
                 Clone
               </Button>
             ) : null}
             {data.canManageSettings ? (
               <Button asChild variant="ghost" size="sm">
                 <Link to={`/groups/${group.slug}/${project.slug}/settings`}>
-                  <Settings className="size-4" />
+                  <Settings className="size-4" strokeWidth={1.5} />
                   Settings
                 </Link>
               </Button>
@@ -159,7 +159,7 @@ export function ProjectLayout() {
           </div>
         </div>
 
-        <nav className="flex items-center gap-0.5 overflow-x-auto px-2">
+        <nav className="mx-auto flex w-full max-w-[1440px] items-center gap-1 overflow-x-auto px-2 sm:px-4">
           <NavLink to="." end className={tabClass}>
             Overview
           </NavLink>
@@ -169,9 +169,9 @@ export function ProjectLayout() {
             </NavLink>
           ) : null}
           <NavLink to="issues" className={tabClass}>
-            <CircleDot className="size-3.5" />
+            <CircleDot className="size-4" strokeWidth={1.5} />
             Issues
-            <span className="font-mono text-[10px] text-faint">
+            <span className="font-mono text-xs tabular-nums text-faint">
               {data.project.openIssues}
             </span>
           </NavLink>
@@ -179,93 +179,98 @@ export function ProjectLayout() {
             Board
           </NavLink>
           <NavLink to="merge_requests" className={tabClass}>
-            <GitPullRequest className="size-3.5" />
+            <GitPullRequest className="size-4" strokeWidth={1.5} />
             Merge requests
-            <span className="font-mono text-[10px] text-faint">
+            <span className="font-mono text-xs tabular-nums text-faint">
               {data.project.openMergeRequests}
             </span>
           </NavLink>
           <NavLink to="releases" className={tabClass}>
-            <Tag className="size-3.5" />
+            <Tag className="size-4" strokeWidth={1.5} />
             Releases
           </NavLink>
           <NavLink to="members" className={tabClass}>
-            <Users className="size-3.5" />
+            <Users className="size-4" strokeWidth={1.5} />
             Members
           </NavLink>
         </nav>
       </header>
 
-      {me.data?.artifactsFake ? (
-        <p className="mx-4 mt-3 rounded-md border border-accent/25 bg-accent-soft px-3 py-2 text-[12px] text-accent-strong">
-          Demo Artifacts mode. Files are generated in memory.
-        </p>
-      ) : null}
+      <div className="mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col px-4 py-5 sm:px-6">
+        {me.data?.artifactsFake ? (
+          <p className="mb-4 rounded-lg border border-accent/25 bg-accent-soft px-3 py-2 text-xs text-accent-strong">
+            Demo Artifacts mode. Files are generated in memory.
+          </p>
+        ) : null}
 
-      {me.data &&
-      !me.data.artifactsFake &&
-      project.artifactsRemote?.includes("fake-artifacts.local") ? (
-        <p className="mx-4 mt-3 rounded-md border border-accent/25 bg-accent-soft px-3 py-2 text-[12px] text-accent-strong">
-          This repository was created in demo mode.{" "}
-          <Link to="settings" className="font-medium underline">
-            Re-import from settings
-          </Link>{" "}
-          to load the real source.
-        </p>
-      ) : null}
+        {me.data &&
+        !me.data.artifactsFake &&
+        project.artifactsRemote?.includes("fake-artifacts.local") ? (
+          <p className="mb-4 rounded-lg border border-accent/25 bg-accent-soft px-3 py-2 text-xs text-accent-strong">
+            This repository was created in demo mode.{" "}
+            <Link to="settings" className="font-medium underline">
+              Re-import from settings
+            </Link>{" "}
+            to load the real source.
+          </p>
+        ) : null}
 
-      {project.provisioningState !== "ready" ? (
-        <div className="mx-4 mt-3 flex flex-col justify-between gap-3 rounded-md border border-accent/25 bg-accent-soft px-3 py-2 sm:flex-row sm:items-center">
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 size-4 text-accent" />
-            <div>
-              <p className="text-[13px] font-medium text-accent-strong">
-                {importActive
-                  ? "Importing repository"
-                  : latestImport?.status === "failed"
-                    ? "Repository import failed"
-                    : project.provisioningState === "failed"
-                      ? "Repository setup failed"
-                      : "Repository is being prepared"}
-              </p>
-              <p className="mt-0.5 text-[12px] leading-5 text-accent-strong/80">
-                {importActive
-                  ? `Copying ${latestImport!.externalRepo} from the provider. This page updates automatically.`
-                  : latestImport?.status === "failed"
-                    ? latestImport.error ||
-                      "The provider import did not complete."
-                    : project.provisioningError ||
-                      "Creating the Cloudflare Artifacts repository."}
-              </p>
-              {retryError ? (
-                <p className="mt-1 text-[11px] text-red">{retryError}</p>
-              ) : null}
+        {project.provisioningState !== "ready" ? (
+          <div className="mb-4 flex flex-col justify-between gap-3 rounded-lg border border-accent/25 bg-accent-soft px-3.5 py-2.5 sm:flex-row sm:items-center">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle
+                className="mt-0.5 size-4 shrink-0 text-accent"
+                strokeWidth={1.5}
+              />
+              <div>
+                <p className="text-[13px] font-medium text-accent-strong">
+                  {importActive
+                    ? "Importing repository"
+                    : latestImport?.status === "failed"
+                      ? "Repository import failed"
+                      : project.provisioningState === "failed"
+                        ? "Repository setup failed"
+                        : "Repository is being prepared"}
+                </p>
+                <p className="mt-0.5 text-xs leading-5 text-accent-strong/85">
+                  {importActive
+                    ? `Copying ${latestImport!.externalRepo} from the provider. This page updates automatically.`
+                    : latestImport?.status === "failed"
+                      ? latestImport.error ||
+                        "The provider import did not complete."
+                      : project.provisioningError ||
+                        "Creating the Cloudflare Artifacts repository."}
+                </p>
+                {retryError ? (
+                  <p className="mt-1 text-xs text-red">{retryError}</p>
+                ) : null}
+              </div>
             </div>
+            {data.canManageSettings && !importActive ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => retry.mutate()}
+                disabled={retry.isPending}
+              >
+                {retry.isPending ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : null}
+                {latestImport ? "Retry import" : "Retry setup"}
+              </Button>
+            ) : null}
           </div>
-          {data.canManageSettings && !importActive ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => retry.mutate()}
-              disabled={retry.isPending}
-            >
-              {retry.isPending ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : null}
-              {latestImport ? "Retry import" : "Retry setup"}
-            </Button>
-          ) : null}
+        ) : null}
+
+        {project.archivedAt ? (
+          <p className="mb-4 rounded-lg border border-red/25 bg-red-soft px-3 py-2 text-xs text-red">
+            Archived and read-only. Unarchive from settings to make changes.
+          </p>
+        ) : null}
+
+        <div className="flex min-h-0 flex-1 flex-col">
+          <Outlet context={data} />
         </div>
-      ) : null}
-
-      {project.archivedAt ? (
-        <p className="mx-4 mt-3 rounded-md border border-red/20 bg-red-soft px-3 py-2 text-[12px] text-red">
-          Archived and read-only. Unarchive it from settings to make changes.
-        </p>
-      ) : null}
-
-      <div className="flex min-h-0 flex-1 flex-col px-4 py-4">
-        <Outlet context={data} />
       </div>
 
       <CloneDialog

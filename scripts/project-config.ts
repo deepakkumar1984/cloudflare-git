@@ -142,7 +142,7 @@ export function wranglerConfigObject(
   object.preview_urls = false;
   object.assets = {
     not_found_handling: "single-page-application",
-    run_worker_first: ["/api/*", "/git/*"],
+    run_worker_first: ["/api/*", "/git/*", "/*.git/*"],
   };
   if (config.customDomain) {
     object.routes = [{ pattern: config.customDomain, custom_domain: true }];

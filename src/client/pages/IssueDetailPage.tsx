@@ -185,7 +185,7 @@ export function IssueDetailPage() {
   });
 
   if (issueQuery.isLoading) {
-    return <div className="h-96 animate-pulse rounded-xl bg-line/30" />;
+    return <div className="h-96 rounded-xl bg-elevated" />;
   }
 
   if (issueQuery.error || !issue) {

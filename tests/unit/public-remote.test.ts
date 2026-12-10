@@ -8,6 +8,16 @@ const account = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const app = "https://git.example.com";
 
 describe("publicGitRemote", () => {
+  it("moves Artifacts remotes onto the app origin with group/project slug when provided", () => {
+    expect(
+      publicGitRemote(
+        `https://${account}.artifacts.cloudflare.net/git/cloudflare-git/p-0123456789ab.git`,
+        app,
+        { groupSlug: "deesha-work", projectSlug: "ozomg" }
+      )
+    ).toBe(`${app}/deesha-work/ozomg.git`);
+  });
+
   it("moves Artifacts remotes onto the app origin and keeps the path", () => {
     expect(
       publicGitRemote(

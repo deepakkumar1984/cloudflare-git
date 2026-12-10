@@ -127,22 +127,22 @@ export function NewMergeRequestPage() {
   );
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
+    <div className="mx-auto w-full max-w-4xl space-y-5">
       <div>
         <Link
           to={`${base}/merge_requests`}
-          className="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted hover:text-ink"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink"
         >
-          <ArrowLeft className="size-3.5" />
+          <ArrowLeft className="size-3.5" strokeWidth={1.5} />
           Merge requests
         </Link>
-        <h1 className="mt-3 text-lg font-semibold tracking-tight">
+        <h1 className="mt-2 text-xl font-medium tracking-[-0.015em] text-ink">
           New merge request
         </h1>
       </div>
 
       {repository.isLoading ? (
-        <div className="h-72 animate-pulse rounded-xl bg-line/30" />
+        <div className="h-72 rounded-xl bg-elevated" />
       ) : branches.length === 0 ? (
         <div className="rounded-xl border border-dashed border-line px-6 py-14 text-center">
           <GitBranch className="mx-auto size-6 text-faint" />

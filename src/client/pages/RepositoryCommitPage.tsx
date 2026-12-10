@@ -21,7 +21,7 @@ export function RepositoryCommitPage() {
       </Link>
 
       {commit.isLoading ? (
-        <div className="h-72 animate-pulse rounded-xl bg-line/30" />
+        <div className="h-72 rounded-xl bg-elevated" />
       ) : commit.error || !commit.data ? (
         <div className="rounded-xl border border-dashed border-line px-6 py-16 text-center">
           <p className="text-sm font-semibold">Commit not found</p>

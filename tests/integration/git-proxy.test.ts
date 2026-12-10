@@ -53,6 +53,7 @@ async function call(path: string, init: RequestInit = {}) {
 }
 
 async function createProject(): Promise<{
+  cookie: string;
   repoName: string;
   remote: string;
 }> {
@@ -101,7 +102,7 @@ async function createProject(): Promise<{
     .update(projects)
     .set({ artifactsRemote: remote })
     .where(eq(projects.id, project.id));
-  return { repoName: project.artifactsRepoName, remote };
+  return { cookie: cookie!, repoName: project.artifactsRepoName, remote };
 }
 
 function stubUpstream(
@@ -218,5 +219,99 @@ describe("Git smart-HTTP proxy", () => {
     );
     expect(wrongMethod.status).toBe(405);
     expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("exposes and proxies clean /<group>/<project>.git clone and push URLs", async () => {
+    const { cookie, remote } = await createProject();
+
+    const projectRes = await call(
+      "/api/v1/groups/proxy-group/projects/proxy-project",
+      { headers: { cookie } }
+    );
+    expect(projectRes.status).toBe(200);
+    const projectJson = (await projectRes.json()) as {
+      project: { artifactsRemote: string };
+    };
+    expect(projectJson.project.artifactsRemote).toBe(
+      `${origin}/proxy-group/proxy-project.git`
+    );
+
+    const repoRes = await call(
+      "/api/v1/groups/proxy-group/projects/proxy-project/repository",
+      { headers: { cookie } }
+    );
+    expect(repoRes.status).toBe(200);
+    const repoJson = (await repoRes.json()) as { remote: string };
+    expect(repoJson.remote).toBe(`${origin}/proxy-group/proxy-project.git`);
+
+    const credsRes = await call(
+      "/api/v1/groups/proxy-group/projects/proxy-project/clone_credentials",
+      {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ scope: "read" }),
+      }
+    );
+    expect(credsRes.status).toBe(200);
+    const credsJson = (await credsRes.json()) as { remote: string };
+    expect(credsJson.remote).toBe(`${origin}/proxy-group/proxy-project.git`);
+
+    const upstream = stubUpstream(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/git-receive-pack")) {
+        const body = await new Response(init?.body).text();
+        return new Response(`pushed:${body}`, { status: 200 });
+      }
+      return new Response("slug-advertisement", {
+        status: 200,
+        headers: {
+          "content-type": "application/x-git-upload-pack-advertisement",
+        },
+      });
+    });
+
+    const infoRefs = await call(
+      "/proxy-group/proxy-project.git/info/refs?service=git-upload-pack",
+      {
+        headers: {
+          authorization: "Bearer art_test",
+          cookie: "session=must-not-leak",
+        },
+      }
+    );
+    expect(infoRefs.status).toBe(200);
+    expect(await infoRefs.text()).toBe("slug-advertisement");
+    expect(String(upstream.mock.calls[0]?.[0])).toBe(
+      `${remote}/info/refs?service=git-upload-pack`
+    );
+    expect(
+      new Headers(upstream.mock.calls[0]?.[1]?.headers).get("cookie")
+    ).toBeNull();
+
+    const push = await call("/Proxy-Group/Proxy-Project.git/git-receive-pack", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer art_write",
+        "content-type": "application/x-git-receive-pack-request",
+      },
+      body: "packdata",
+    });
+    expect(push.status).toBe(200);
+    expect(await push.text()).toBe("pushed:packdata");
+    expect(String(upstream.mock.calls[1]?.[0])).toBe(
+      `${remote}/git-receive-pack`
+    );
+
+    const unauth = await call(
+      "/proxy-group/proxy-project.git/info/refs?service=git-upload-pack"
+    );
+    expect(unauth.status).toBe(401);
+    expect(unauth.headers.get("www-authenticate")).toContain("Basic");
+
+    const missing = await call(
+      "/proxy-group/no-such-project.git/info/refs?service=git-upload-pack",
+      { headers: { authorization: "Bearer art_test" } }
+    );
+    expect(missing.status).toBe(404);
   });
 });

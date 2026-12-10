@@ -17,7 +17,7 @@ import {
   sessionMiddleware,
 } from "./middleware/context";
 import { mountApiRoutes } from "./routes";
-import { gitProxyRoutes } from "./routes/git-proxy";
+import { gitProxyRoutes, projectGitProxyRoutes } from "./routes/git-proxy";
 import { importProxyRoutes } from "./routes/import-proxy";
 import { AppError } from "./lib/errors";
 
@@ -85,8 +85,9 @@ export function createApp() {
   // only credential; it is short-lived and scoped to one import.
   app.route("/api/v1/import-proxy", importProxyRoutes);
 
-  // Public clone/push URLs on the app's own domain. Git clients authenticate
-  // with Artifacts tokens, not browser sessions or CSRF tokens, so this sits
+  // Public clone/push URLs on the app's own domain (`/<group>/<project>.git`
+  // and legacy `/git/<namespace>/<repo>.git`). Git clients authenticate with
+  // Artifacts tokens, not browser sessions or CSRF tokens, so this sits
   // outside the API middleware. The proxy only forwards smart-HTTP operations
   // and validates the repository path against the database.
   app.use("/git/*", requestIdMiddleware, securityHeaders, requestContext);
@@ -103,6 +104,14 @@ export function createApp() {
       404
     )
   );
+
+  app.use(
+    "/:groupSlug/:repo{.+\\.git}/*",
+    requestIdMiddleware,
+    securityHeaders,
+    requestContext
+  );
+  app.route("/", projectGitProxyRoutes);
 
   app.onError((error, _c) => {
     if (error instanceof AppError) return errorResponse(error);

@@ -135,7 +135,11 @@ describe("provider Git authentication", () => {
 
 describe("provider API normalization", () => {
   it("validates a GitHub token and maps repositories", async () => {
-    const calls: Array<{ url: string; headers: Headers }> = [];
+    const calls: Array<{
+      url: string;
+      headers: Headers;
+      redirect: RequestRedirect | undefined;
+    }> = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -145,7 +149,11 @@ describe("provider API normalization", () => {
             : input instanceof URL
               ? input.toString()
               : input.url;
-        calls.push({ url, headers: new Headers(init?.headers) });
+        calls.push({
+          url,
+          headers: new Headers(init?.headers),
+          redirect: init?.redirect,
+        });
         if (url === "https://api.github.com/user") {
           return Response.json({ id: 7, login: "octo", name: "Octo Cat" });
         }
@@ -177,6 +185,7 @@ describe("provider API normalization", () => {
       name: "Octo Cat",
     });
     expect(calls[0]!.headers.get("authorization")).toBe("Bearer token");
+    expect(calls[0]!.redirect).toBe("manual");
 
     const page = await listProviderRepositories("github", "token", env, 1);
     expect(page.hasMore).toBe(true);
@@ -247,5 +256,16 @@ describe("provider API normalization", () => {
       private: true,
       remoteUrl: "https://gitlab.example.com/demo/private-api.git",
     });
+  });
+
+  it("refuses redirect responses instead of following them", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 302 }))
+    );
+
+    await expect(validateProviderToken("github", "token", env)).rejects.toThrow(
+      "GitHub returned an unexpected redirect"
+    );
   });
 });

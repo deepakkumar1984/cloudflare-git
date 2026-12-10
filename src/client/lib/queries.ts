@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api, qs } from "./api";
 import type {
   BoardResponse,
@@ -113,6 +113,7 @@ export function useProviderRepositories(
       ),
     enabled,
     staleTime: 60_000,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -279,6 +280,7 @@ export function useIssues(
         `/groups/${groupSlug}/projects/${projectSlug}/issues${qs(params)}`
       ),
     enabled: Boolean(groupSlug && projectSlug),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -353,6 +355,7 @@ export function useMergeRequests(
         `/groups/${groupSlug}/projects/${projectSlug}/merge_requests${qs(params)}`
       ),
     enabled: Boolean(groupSlug && projectSlug),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -474,5 +477,6 @@ export function useSearch(query: string) {
       api.get<SearchResponse>(`/search${qs({ q: trimmed, limit: 20 })}`),
     enabled: trimmed.length >= 2,
     staleTime: 10_000,
+    placeholderData: keepPreviousData,
   });
 }

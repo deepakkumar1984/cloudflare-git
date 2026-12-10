@@ -54,10 +54,7 @@ export function SignInPage() {
   }
 
   return (
-    <AuthLayout
-      title="Sign in"
-      subtitle="Use your email address or username to pick up where you left off."
-    >
+    <AuthLayout title="Sign in" subtitle="Use your email address or username">
       <form onSubmit={submit} className="space-y-4">
         <div className="space-y-1.5">
           <Label htmlFor="identifier">Email or username</Label>

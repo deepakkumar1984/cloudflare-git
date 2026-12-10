@@ -65,7 +65,7 @@ function Card({
             {issue.labels.slice(0, 3).map((label) => (
               <span
                 key={label.id}
-                className="rounded-full px-1.5 py-0.5 text-[10px]"
+                className="rounded-md px-1.5 py-0.5 text-xs leading-4"
                 style={{
                   backgroundColor: `${label.color}18`,
                   color: label.color,
@@ -86,7 +86,7 @@ function Card({
                 />
               ))}
             </div>
-            <span className="text-[10px] text-faint">
+            <span className="font-mono text-xs tabular-nums text-faint">
               #{issue.iid} · {relativeTime(issue.updatedAt)}
             </span>
           </div>
@@ -164,7 +164,7 @@ export function BoardPage() {
   });
 
   if (board.isLoading) {
-    return <div className="h-80 animate-pulse rounded-xl bg-line/30" />;
+    return <div className="h-80 rounded-xl bg-elevated" />;
   }
 
   if (board.error || !board.data) {
@@ -191,7 +191,7 @@ export function BoardPage() {
   return (
     <div className="flex min-h-[calc(100dvh-8.5rem)] flex-col gap-3">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-base font-semibold tracking-tight">Board</h1>
+        <h1 className="text-lg font-medium text-ink">Board</h1>
         <div className="flex items-center gap-2">
           <Button asChild variant="ghost" size="sm">
             <Link to={`${base}/issues`}>List view</Link>
@@ -232,7 +232,7 @@ export function BoardPage() {
                 drop(list);
               }}
               className={cn(
-                "flex w-[290px] shrink-0 flex-col rounded-xl border bg-canvas/40 transition-colors",
+                "flex w-72 shrink-0 flex-col rounded-xl border bg-elevated/40 transition-colors",
                 overList === list.id
                   ? "border-accent/40 bg-accent-soft/40"
                   : "border-line"
@@ -289,7 +289,7 @@ export function BoardPage() {
           ))}
 
           {board.data.unlisted.length > 0 ? (
-            <div className="flex w-[290px] shrink-0 flex-col rounded-xl border border-dashed border-line bg-surface/40">
+            <div className="flex w-72 shrink-0 flex-col rounded-xl border border-dashed border-line bg-surface/40">
               <div className="flex items-center gap-2 border-b border-line px-3 py-2.5">
                 <span className="size-2.5 rounded-full bg-faint" />
                 <span className="text-[12px] font-semibold">No column</span>

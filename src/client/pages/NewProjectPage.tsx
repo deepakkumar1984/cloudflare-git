@@ -58,7 +58,11 @@ export function NewProjectPage() {
   }
 
   if (isLoading) {
-    return <div className="h-72 animate-pulse rounded-xl bg-line/40" />;
+    return (
+      <div className="mx-auto w-full max-w-3xl">
+        <div className="h-72 rounded-xl bg-elevated" />
+      </div>
+    );
   }
 
   if (error || !data) {
@@ -93,23 +97,25 @@ export function NewProjectPage() {
   const internalAllowed = group.visibility === "internal";
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto w-full max-w-3xl">
       <Link
         to={`/groups/${groupSlug}`}
-        className="mb-6 inline-flex items-center gap-1.5 text-[12px] font-medium text-muted transition-colors hover:text-ink"
+        className="mb-5 inline-flex items-center gap-1.5 text-xs font-medium text-muted transition-colors hover:text-ink"
       >
-        <ArrowLeft className="size-3.5" />
+        <ArrowLeft className="size-3.5" strokeWidth={1.5} />
         {group.name}
       </Link>
 
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold tracking-tight">
-          New project
-          <span className="ml-2 font-normal text-faint">{group.slug}</span>
-        </h1>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="text-xl font-medium tracking-[-0.015em] text-ink">
+            New project
+          </h1>
+          <span className="font-mono text-xs text-faint">{group.slug}</span>
+        </div>
         <Button asChild variant="ghost" size="sm">
           <Link to={`/groups/${groupSlug}/projects/import`}>
-            <GitFork className="size-4" />
+            <GitFork className="size-4" strokeWidth={1.5} />
             Import instead
           </Link>
         </Button>

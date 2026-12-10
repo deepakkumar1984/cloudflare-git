@@ -12,18 +12,18 @@ export const DialogContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
 >(({ className, children, ...props }, ref) => (
   <DialogPrimitive.Portal>
-    <DialogPrimitive.Overlay className="animate-overlay-in fixed inset-0 z-50 bg-[#0d0b08]/50 backdrop-blur-[2px]" />
+    <DialogPrimitive.Overlay className="animate-overlay-in fixed inset-0 z-50 bg-black/45" />
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "animate-dialog-in fixed left-1/2 top-[12vh] z-50 max-h-[76vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 overflow-y-auto rounded-xl border border-line bg-surface p-6 shadow-2xl focus:outline-none",
+        "animate-dialog-in fixed left-1/2 top-[12vh] z-50 max-h-[76vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-xl focus:outline-none",
         className
       )}
       {...props}
     >
       {children}
-      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-md p-1 text-muted transition-colors hover:bg-canvas hover:text-ink">
-        <X className="size-4" />
+      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-lg p-1.5 text-muted transition-colors hover:bg-elevated hover:text-ink">
+        <X className="size-4" strokeWidth={1.5} />
         <span className="sr-only">Close</span>
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
@@ -44,7 +44,7 @@ export const DialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn("text-lg font-semibold tracking-tight text-ink", className)}
+    className={cn("text-base font-medium text-ink", className)}
     {...props}
   />
 ));

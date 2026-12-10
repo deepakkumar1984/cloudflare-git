@@ -23,6 +23,7 @@ import type { ArtifactsRepoInfo, GitStorage } from "@worker/artifacts";
 import { isArtifactsErrorCode } from "@worker/artifacts/types";
 import { AppError, conflict, isUniqueViolation } from "@worker/lib/errors";
 import { recordAudit, recordEvent } from "./events";
+import { directImportPrivateRepository } from "./git-direct-import";
 import { resolveAppOrigin } from "./public-remote";
 import {
   getProviderRepository,
@@ -130,19 +131,40 @@ async function sha256Hex(value: string): Promise<string> {
     .join("");
 }
 
-function assertProxyOrigin(env: Env, requestUrl?: string): string {
-  const origin = resolveAppOrigin(requestUrl, env.APP_URL);
-  if (env.ARTIFACTS_FAKE !== "true" && !origin.startsWith("https://")) {
-    throw conflict(
-      "Private repository imports require a public https hostname"
-    );
-  }
-  return origin;
+function isLocalHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "127.0.0.1" ||
+    host.startsWith("127.") ||
+    host === "0.0.0.0" ||
+    host === "::1"
+  );
 }
 
-function proxyUrl(env: Env, rawToken: string, requestUrl?: string): string {
-  const origin = assertProxyOrigin(env, requestUrl);
-  return `${origin}/api/v1/import-proxy/${rawToken}/repo.git`;
+/**
+ * Returns the public HTTPS origin that Artifacts can call back into for
+ * proxied private imports, or null when the app is running on localhost / HTTP
+ * and should transfer the repository directly over Git Smart HTTP instead.
+ */
+export function resolvePrivateImportProxyOrigin(
+  env: Env,
+  requestUrl?: string
+): string | null {
+  const origin = resolveAppOrigin(requestUrl, env.APP_URL);
+  if (env.ARTIFACTS_FAKE === "true") {
+    return origin;
+  }
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== "https:" || isLocalHostname(parsed.hostname)) {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
 }
 
 async function createProxySession(
@@ -152,7 +174,7 @@ async function createProxySession(
   provider: GitProvider,
   repository: ProviderRepository,
   token: string,
-  requestUrl?: string
+  origin: string
 ): Promise<string> {
   const rawToken =
     IMPORT_TOKEN_PREFIX + base64Url(crypto.getRandomValues(new Uint8Array(32)));
@@ -170,7 +192,7 @@ async function createProxySession(
     encryptedToken,
     expiresAt: new Date(Date.now() + IMPORT_PROXY_TTL_SECONDS * 1_000),
   });
-  return proxyUrl(env, rawToken, requestUrl);
+  return `${origin}/api/v1/import-proxy/${rawToken}/repo.git`;
 }
 
 function importFailureMessage(error: unknown): string {
@@ -459,13 +481,10 @@ async function beginImport(
   env: Env,
   input: BeginImportInput
 ): Promise<ProjectImport> {
-  if (input.repository.private) {
-    assertProxyOrigin(env, input.requestUrl);
-    if (!input.token) {
-      throw conflict(
-        `Connect your ${GIT_PROVIDER_LABELS[input.provider]} account to import a private repository`
-      );
-    }
+  if (input.repository.private && !input.token) {
+    throw conflict(
+      `Connect your ${GIT_PROVIDER_LABELS[input.provider]} account to import a private repository`
+    );
   }
 
   let job: ProjectImport | undefined;
@@ -508,34 +527,61 @@ async function beginImport(
     },
   });
 
+  const targetDescription =
+    input.project.description ||
+    `Imported from ${input.provider}: ${input.repository.path}`;
+
   try {
-    const sourceUrl = input.repository.private
-      ? await createProxySession(
+    if (input.repository.private) {
+      const proxyOrigin = resolvePrivateImportProxyOrigin(
+        env,
+        input.requestUrl
+      );
+      if (proxyOrigin) {
+        const sourceUrl = await createProxySession(
           db,
           env,
           job.id,
           input.provider,
           input.repository,
           input.token!,
-          input.requestUrl
-        )
-      : input.repository.remoteUrl;
-
-    const created = await storage.importRepository(job.artifactsRepoName, {
-      source: {
-        url: sourceUrl,
-        ...(input.branch ? { branch: input.branch } : {}),
-        ...(input.depth ? { depth: input.depth } : {}),
-      },
-      target: {
-        description:
-          input.project.description ||
-          `Imported from ${input.provider}: ${input.repository.path}`,
-      },
-    });
-    await storage
-      .revokeToken(job.artifactsRepoName, created.token)
-      .catch(() => false);
+          proxyOrigin
+        );
+        const created = await storage.importRepository(job.artifactsRepoName, {
+          source: {
+            url: sourceUrl,
+            ...(input.branch ? { branch: input.branch } : {}),
+            ...(input.depth ? { depth: input.depth } : {}),
+          },
+          target: { description: targetDescription },
+        });
+        await storage
+          .revokeToken(job.artifactsRepoName, created.token)
+          .catch(() => false);
+      } else {
+        await directImportPrivateRepository(storage, {
+          repoName: job.artifactsRepoName,
+          provider: input.provider,
+          remoteUrl: input.repository.remoteUrl,
+          token: input.token!,
+          defaultBranch: input.repository.defaultBranch,
+          branch: input.branch,
+          description: targetDescription,
+        });
+      }
+    } else {
+      const created = await storage.importRepository(job.artifactsRepoName, {
+        source: {
+          url: input.repository.remoteUrl,
+          ...(input.branch ? { branch: input.branch } : {}),
+          ...(input.depth ? { depth: input.depth } : {}),
+        },
+        target: { description: targetDescription },
+      });
+      await storage
+        .revokeToken(job.artifactsRepoName, created.token)
+        .catch(() => false);
+    }
 
     await db
       .update(projectImports)
@@ -606,6 +652,12 @@ async function createWithResolvedRepository(
   token: string | undefined,
   requestUrl?: string
 ): Promise<{ project: Project; import: ProjectImport }> {
+  if (repository.private && !token) {
+    throw conflict(
+      `Connect your ${GIT_PROVIDER_LABELS[provider]} account to import a private repository`
+    );
+  }
+
   const project = await createProjectShell(
     db,
     env,
@@ -619,18 +671,27 @@ async function createWithResolvedRepository(
       defaultBranch: repository.defaultBranch,
     }
   );
-  const job = await beginImport(db, storage, env, {
-    project,
-    provider,
-    repository,
-    token,
-    requestedBy: creatorId,
-    branch: input.branch,
-    depth: input.depth,
-    artifactsRepoName: project.artifactsRepoName,
-    previousRepoName: null,
-    requestUrl,
-  });
+  let job: ProjectImport;
+  try {
+    job = await beginImport(db, storage, env, {
+      project,
+      provider,
+      repository,
+      token,
+      requestedBy: creatorId,
+      branch: input.branch,
+      depth: input.depth,
+      artifactsRepoName: project.artifactsRepoName,
+      previousRepoName: null,
+      requestUrl,
+    });
+  } catch (error) {
+    await db
+      .delete(projects)
+      .where(eq(projects.id, project.id))
+      .catch(() => undefined);
+    throw error;
+  }
   const [updated] = await db
     .select()
     .from(projects)

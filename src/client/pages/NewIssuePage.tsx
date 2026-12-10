@@ -97,16 +97,18 @@ export function NewIssuePage() {
   ];
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto w-full max-w-5xl">
       <Link
         to={`${base}/issues`}
-        className="mb-5 inline-flex items-center gap-1.5 text-[12px] font-medium text-muted hover:text-ink"
+        className="mb-4 inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink"
       >
-        <ArrowLeft className="size-3.5" />
+        <ArrowLeft className="size-3.5" strokeWidth={1.5} />
         Issues
       </Link>
 
-      <h1 className="mb-5 text-lg font-semibold tracking-tight">New issue</h1>
+      <h1 className="mb-5 text-xl font-medium tracking-[-0.015em] text-ink">
+        New issue
+      </h1>
 
       <form
         onSubmit={submit}

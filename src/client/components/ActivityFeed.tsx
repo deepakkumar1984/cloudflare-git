@@ -124,7 +124,7 @@ function activityMeta(activity: DashboardActivity): {
 
 export function ActivityFeed({
   activity,
-  emptyMessage = "Activity will appear here.",
+  emptyMessage = "No activity yet",
   showProject = true,
 }: {
   activity: DashboardActivity[];
@@ -146,11 +146,12 @@ export function ActivityFeed({
         const Icon = meta.icon;
         const content = (
           <>
-            <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border border-line bg-canvas text-muted">
-              <Icon className="size-3.5" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-[12px] leading-5 text-muted">
+            <Icon
+              className="mt-0.5 size-4 shrink-0 text-faint"
+              strokeWidth={1.5}
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] leading-5 text-muted">
                 <span className="font-medium text-ink">
                   {item.actorName || "System"}
                 </span>{" "}
@@ -158,11 +159,14 @@ export function ActivityFeed({
                 {showProject && item.projectName ? (
                   <>
                     {" "}
-                    in <span className="text-ink">{item.projectName}</span>
+                    in{" "}
+                    <span className="font-medium text-ink">
+                      {item.projectName}
+                    </span>
                   </>
                 ) : null}
               </p>
-              <p className="mt-0.5 text-[10px] text-faint">
+              <p className="mt-1 text-xs tabular-nums text-faint">
                 {relativeTime(item.createdAt)}
               </p>
             </div>
@@ -172,12 +176,12 @@ export function ActivityFeed({
           <Link
             key={item.id}
             to={meta.to}
-            className="flex gap-3 px-5 py-3.5 transition-colors hover:bg-canvas/70"
+            className="flex items-start gap-3 px-5 py-3 transition-colors hover:bg-elevated/60"
           >
             {content}
           </Link>
         ) : (
-          <div key={item.id} className="flex gap-3 px-5 py-3.5">
+          <div key={item.id} className="flex items-start gap-3 px-5 py-3">
             {content}
           </div>
         );

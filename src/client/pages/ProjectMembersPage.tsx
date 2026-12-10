@@ -117,7 +117,7 @@ export function ProjectMembersPage() {
         {membersQuery.isLoading ? (
           <div className="divide-y divide-line">
             {[1, 2, 3].map((key) => (
-              <div key={key} className="h-16 animate-pulse bg-line/20" />
+              <div key={key} className="h-16 bg-elevated/60" />
             ))}
           </div>
         ) : members.length === 0 ? (

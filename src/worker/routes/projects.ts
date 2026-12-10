@@ -156,7 +156,8 @@ projectRoutes.get(
         ...projectSummary(project, role),
         artifactsRemote: publicGitRemote(
           project.artifactsRemote,
-          resolveAppOrigin(c.req.url, c.env.APP_URL)
+          resolveAppOrigin(c.req.url, c.env.APP_URL),
+          { groupSlug: group.slug, projectSlug: project.slug }
         ),
         openIssues: issueCount?.value ?? 0,
         openMergeRequests: mrCount?.value ?? 0,
@@ -451,12 +452,14 @@ projectRoutes.post(
       input.scope,
       c.req.header("cf-connecting-ip")
     );
+    const group = c.get("group");
     c.header("Cache-Control", "no-store");
     return c.json({
       ...credentials,
       remote: publicGitRemote(
         credentials.remote,
-        resolveAppOrigin(c.req.url, c.env.APP_URL)
+        resolveAppOrigin(c.req.url, c.env.APP_URL),
+        { groupSlug: group.slug, projectSlug: project.slug }
       ),
     });
   }

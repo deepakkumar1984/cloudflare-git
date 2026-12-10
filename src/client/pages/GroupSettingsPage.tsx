@@ -87,7 +87,7 @@ export function GroupSettingsPage() {
   });
 
   if (groupQuery.isLoading) {
-    return <div className="h-72 animate-pulse rounded-xl bg-line/40" />;
+    return <div className="h-72 rounded-xl bg-elevated" />;
   }
 
   if (!group) {

@@ -288,11 +288,16 @@ async function providerFetch(
   try {
     response = await fetch(`${apiBaseUrl}${path}`, {
       headers: apiHeaders(provider, token),
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
     throw conflict(`Could not reach ${providerLabel(provider)}`);
+  }
+  if (response.status >= 300 && response.status < 400) {
+    throw conflict(
+      `${providerLabel(provider)} returned an unexpected redirect`
+    );
   }
   if (!response.ok) {
     throwProviderError(provider, response.status, operation);

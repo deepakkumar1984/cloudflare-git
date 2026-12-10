@@ -67,7 +67,7 @@ export function RepositoryBlobPage() {
       </div>
 
       {blob.isLoading ? (
-        <div className="h-80 animate-pulse rounded-xl bg-line/30" />
+        <div className="h-80 rounded-xl bg-elevated" />
       ) : blob.error ? (
         <div className="rounded-xl border border-dashed border-line px-6 py-16 text-center">
           <FileWarning className="mx-auto size-6 text-faint" />
