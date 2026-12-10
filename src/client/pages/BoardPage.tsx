@@ -3,6 +3,10 @@ import { GripVertical, Loader2, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
+import { useConfirm } from "@/components/ConfirmDialog";
+import { ErrorState } from "@/components/FeedbackState";
+import { PageHeader } from "@/components/PageHeader";
+import { NewIssueDialog } from "@/components/QuickCreateDialogs";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,7 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useConfirm } from "@/components/ConfirmDialog";
+import { Select } from "@/components/ui/select";
 import { api, errorMessage } from "@/lib/api";
 import { useBoard, useLabels } from "@/lib/queries";
 import type { BoardIssue, BoardList } from "@/lib/types";
@@ -24,7 +28,7 @@ import { canCreateIssue } from "@shared/permissions";
 import { cn, relativeTime } from "@/lib/utils";
 import { useProjectContext } from "./ProjectLayout";
 
-function Card({
+function BoardCard({
   issue,
   groupSlug,
   projectSlug,
@@ -45,44 +49,47 @@ function Card({
         event.dataTransfer.setData("text/plain", issue.id);
         onDragStart(issue);
       }}
-      className="group rounded-lg border border-line bg-surface p-3 shadow-sm transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-card"
+      className="group rounded-xl border border-line bg-surface p-3.5 shadow-card transition-colors hover:border-line-strong"
     >
       <div className="flex items-start gap-2">
         <GripVertical
           className={cn(
-            "mt-0.5 size-3.5 shrink-0 text-faint",
+            "mt-0.5 size-4 shrink-0 text-faint",
             draggable ? "cursor-grab opacity-60" : "opacity-0"
           )}
+          strokeWidth={1.5}
         />
         <div className="min-w-0 flex-1">
           <Link
             to={`/groups/${groupSlug}/${projectSlug}/issues/${issue.iid}`}
-            className="line-clamp-2 text-[12px] font-medium leading-5 text-ink hover:text-accent"
+            className="line-clamp-2 text-[13px] font-medium leading-5 text-ink hover:text-accent"
           >
             {issue.title}
           </Link>
-          <div className="mt-1.5 flex flex-wrap gap-1">
-            {issue.labels.slice(0, 3).map((label) => (
-              <span
-                key={label.id}
-                className="rounded-md px-1.5 py-0.5 text-xs leading-4"
-                style={{
-                  backgroundColor: `${label.color}18`,
-                  color: label.color,
-                }}
-              >
-                {label.title}
-              </span>
-            ))}
-          </div>
-          <div className="mt-2 flex items-center justify-between">
+          {issue.labels.length > 0 ? (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {issue.labels.slice(0, 3).map((label) => (
+                <span
+                  key={label.id}
+                  className="rounded-md px-1.5 py-0.5 text-xs leading-4"
+                  style={{
+                    backgroundColor: `${label.color}18`,
+                    color: label.color,
+                  }}
+                >
+                  {label.title}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <div className="mt-2.5 flex items-center justify-between">
             <div className="flex -space-x-1">
               {issue.assignees.slice(0, 3).map((person) => (
                 <Avatar
                   key={person.id}
                   name={person.name}
                   src={person.image}
-                  className="size-5 border-2 border-surface"
+                  className="size-6 border-2 border-surface"
                 />
               ))}
             </div>
@@ -106,6 +113,7 @@ export function BoardPage() {
   const [dragging, setDragging] = useState<BoardIssue | null>(null);
   const [overList, setOverList] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [newIssueOpen, setNewIssueOpen] = useState(false);
   const [columnName, setColumnName] = useState("");
   const [columnLabel, setColumnLabel] = useState("");
   const base = `/groups/${groupSlug}/${projectSlug}`;
@@ -164,14 +172,15 @@ export function BoardPage() {
   });
 
   if (board.isLoading) {
-    return <div className="h-80 rounded-xl bg-elevated" />;
+    return <div className="h-96 rounded-xl bg-elevated" />;
   }
 
   if (board.error || !board.data) {
     return (
-      <div className="rounded-xl border border-dashed border-line px-6 py-16 text-center">
-        <p className="text-sm font-semibold">Could not load the board</p>
-      </div>
+      <ErrorState
+        title="Could not load board"
+        onRetry={() => void board.refetch()}
+      />
     );
   }
 
@@ -189,36 +198,32 @@ export function BoardPage() {
   }
 
   return (
-    <div className="flex min-h-[calc(100dvh-8.5rem)] flex-col gap-3">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-medium text-ink">Board</h1>
-        <div className="flex items-center gap-2">
-          <Button asChild variant="ghost" size="sm">
-            <Link to={`${base}/issues`}>List view</Link>
-          </Button>
-          {canMove ? (
-            <Button asChild variant="secondary" size="sm">
-              <Link to={`${base}/issues/new`}>
-                <Plus className="size-4" />
+    <div className="flex min-h-[calc(100dvh-13rem)] flex-col gap-5">
+      <PageHeader
+        title="Board"
+        actions={
+          <>
+            <Button asChild variant="ghost">
+              <Link to={`${base}/issues`}>List view</Link>
+            </Button>
+            {canMove ? (
+              <Button variant="secondary" onClick={() => setNewIssueOpen(true)}>
+                <Plus className="size-4" strokeWidth={1.5} />
                 New issue
-              </Link>
-            </Button>
-          ) : null}
-          {board.data.canManage ? (
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setAddOpen(true)}
-            >
-              <Plus className="size-4" />
-              Column
-            </Button>
-          ) : null}
-        </div>
-      </header>
+              </Button>
+            ) : null}
+            {board.data.canManage ? (
+              <Button variant="primary" onClick={() => setAddOpen(true)}>
+                <Plus className="size-4" strokeWidth={1.5} />
+                Column
+              </Button>
+            ) : null}
+          </>
+        }
+      />
 
       <div className="min-h-0 flex-1 overflow-x-auto pb-2">
-        <div className="flex h-full min-h-[24rem] gap-3">
+        <div className="flex h-full min-h-[24rem] gap-4">
           {board.data.lists.map((list) => (
             <div
               key={list.id}
@@ -232,25 +237,27 @@ export function BoardPage() {
                 drop(list);
               }}
               className={cn(
-                "flex w-72 shrink-0 flex-col rounded-xl border bg-elevated/40 transition-colors",
+                "flex w-80 shrink-0 flex-col rounded-xl border bg-elevated/45 transition-colors",
                 overList === list.id
                   ? "border-accent/40 bg-accent-soft/40"
                   : "border-line"
               )}
             >
-              <div className="flex items-center gap-2 border-b border-line px-3 py-2.5">
+              <div className="flex items-center gap-2 border-b border-line px-3.5 py-2">
                 <span
-                  className="size-2.5 rounded-full"
+                  className="size-2.5 shrink-0 rounded-full"
                   style={{ backgroundColor: list.label.color }}
                 />
-                <span className="text-[12px] font-semibold">{list.name}</span>
+                <span className="truncate text-sm font-medium text-ink">
+                  {list.name}
+                </span>
                 <Badge tone="outline" className="ml-auto">
                   {list.issues.length}
                 </Badge>
                 {board.data.canManage ? (
                   <Button
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     aria-label={`Remove ${list.name} column`}
                     onClick={() => {
                       void confirm({
@@ -264,13 +271,13 @@ export function BoardPage() {
                       });
                     }}
                   >
-                    <Trash2 className="size-3" />
+                    <Trash2 className="size-4" strokeWidth={1.5} />
                   </Button>
                 ) : null}
               </div>
-              <div className="flex-1 space-y-2 overflow-y-auto p-2.5">
+              <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
                 {list.issues.map((issue) => (
-                  <Card
+                  <BoardCard
                     key={issue.id}
                     issue={issue}
                     groupSlug={groupSlug}
@@ -280,7 +287,7 @@ export function BoardPage() {
                   />
                 ))}
                 {list.issues.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-line px-3 py-8 text-center text-[11px] text-faint">
+                  <div className="rounded-xl border border-dashed border-line px-3 py-8 text-center text-xs text-faint">
                     Drop an issue here
                   </div>
                 ) : null}
@@ -289,17 +296,17 @@ export function BoardPage() {
           ))}
 
           {board.data.unlisted.length > 0 ? (
-            <div className="flex w-72 shrink-0 flex-col rounded-xl border border-dashed border-line bg-surface/40">
-              <div className="flex items-center gap-2 border-b border-line px-3 py-2.5">
+            <div className="flex w-80 shrink-0 flex-col rounded-xl border border-dashed border-line bg-surface/40">
+              <div className="flex min-h-14 items-center gap-2 border-b border-line px-4">
                 <span className="size-2.5 rounded-full bg-faint" />
-                <span className="text-[12px] font-semibold">No column</span>
+                <span className="text-sm font-medium text-ink">No column</span>
                 <Badge tone="outline" className="ml-auto">
                   {board.data.unlisted.length}
                 </Badge>
               </div>
-              <div className="flex-1 space-y-2 p-2.5">
+              <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
                 {board.data.unlisted.map((issue) => (
-                  <Card
+                  <BoardCard
                     key={issue.id}
                     issue={issue}
                     groupSlug={groupSlug}
@@ -317,10 +324,10 @@ export function BoardPage() {
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add a board column</DialogTitle>
+            <DialogTitle>Add board column</DialogTitle>
             <DialogDescription>
-              A column is backed by a label. Moving a card swaps the board
-              labels on the issue.
+              Each column is backed by a label. Moving a card swaps the column
+              label automatically.
             </DialogDescription>
           </DialogHeader>
           <form
@@ -342,11 +349,10 @@ export function BoardPage() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="column-label">Label</Label>
-              <select
+              <Select
                 id="column-label"
                 value={columnLabel}
                 onChange={(event) => setColumnLabel(event.target.value)}
-                className="h-9 w-full rounded-md border border-line bg-surface px-3 text-sm"
                 required
               >
                 <option value="">Choose a label</option>
@@ -355,9 +361,9 @@ export function BoardPage() {
                     {label.title}
                   </option>
                 ))}
-              </select>
+              </Select>
               {availableLabels.length === 0 ? (
-                <p className="text-[11px] text-faint">
+                <p className="text-xs text-faint">
                   Every label already has a column. Create a label first.
                 </p>
               ) : null}
@@ -384,6 +390,13 @@ export function BoardPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <NewIssueDialog
+        open={newIssueOpen}
+        onOpenChange={setNewIssueOpen}
+        groupSlug={groupSlug}
+        projectSlug={projectSlug}
+      />
     </div>
   );
 }

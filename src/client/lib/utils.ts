@@ -80,3 +80,50 @@ export function slugPreview(value: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 50);
 }
+
+export function capitalize(value: string | null | undefined): string {
+  if (!value) return "";
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+export function formatRole(role: string | null | undefined): string {
+  if (!role) return "Read only";
+  return capitalize(role);
+}
+
+export function formatVisibility(
+  visibility: string | null | undefined
+): string {
+  if (!visibility) return "Private";
+  return capitalize(visibility);
+}
+
+export function formatProvisioningState(
+  state: "pending" | "ready" | "failed" | string
+): string {
+  switch (state) {
+    case "ready":
+      return "Ready";
+    case "pending":
+      return "Setting up";
+    case "failed":
+      return "Setup failed";
+    default:
+      return capitalize(state);
+  }
+}
+
+export function formatWorkState(state: string): string {
+  switch (state) {
+    case "opened":
+      return "Open";
+    case "closed":
+      return "Closed";
+    case "merged":
+      return "Merged";
+    case "active":
+      return "Active";
+    default:
+      return capitalize(state);
+  }
+}

@@ -18,10 +18,19 @@ import {
 } from "react-router-dom";
 import { toast } from "sonner";
 import { DiffBrowser } from "@/components/DiffBrowser";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { api, errorMessage, qs } from "@/lib/api";
 import {
@@ -63,6 +72,7 @@ export function NewMergeRequestPage() {
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [milestoneId, setMilestoneId] = useState("");
   const [draft, setDraft] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [previewTab, setPreviewTab] = useState<"changes" | "commits">(
     "changes"
   );
@@ -86,7 +96,6 @@ export function NewMergeRequestPage() {
       const candidate = branches.find((branch) => branch.name !== targetBranch);
       if (candidate) setSourceBranch(candidate.name);
     }
-    // Only correct the initial collision; a user can still swap both selects.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branches.length]);
 
@@ -136,140 +145,250 @@ export function NewMergeRequestPage() {
   const targetAvailable = branches.some(
     (branch) => branch.name === targetBranch
   );
+  const canCompare = Boolean(
+    sourceAvailable &&
+    targetAvailable &&
+    sourceBranch &&
+    targetBranch &&
+    sourceBranch !== targetBranch
+  );
   const compare = useRepositoryCompare(
     groupSlug,
     projectSlug,
     targetBranch,
     sourceBranch,
-    Boolean(
-      sourceAvailable &&
-      targetAvailable &&
-      sourceBranch &&
-      targetBranch &&
-      sourceBranch !== targetBranch
-    )
+    canCompare
   );
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-5">
-      <div>
-        <Link
-          to={`${base}/merge_requests`}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink"
-        >
-          <ArrowLeft className="size-3.5" strokeWidth={1.5} />
-          Merge requests
-        </Link>
-        <h1 className="mt-2 text-xl font-medium tracking-[-0.015em] text-ink">
-          New merge request
-        </h1>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        breadcrumb={
+          <Link
+            to={`${base}/merge_requests`}
+            className="inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-muted hover:text-ink"
+          >
+            <ArrowLeft className="size-3.5" strokeWidth={1.5} />
+            Merge requests
+          </Link>
+        }
+        title="New merge request"
+        actions={
+          canCompare ? (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setPreviewOpen(true)}
+            >
+              <FileDiff className="size-4" strokeWidth={1.5} />
+              Preview diff
+              {compare.data ? (
+                <span className="font-mono text-xs text-muted">
+                  ({compare.data.files.length})
+                </span>
+              ) : null}
+            </Button>
+          ) : null
+        }
+      />
 
       {repository.isLoading ? (
-        <div className="h-72 rounded-xl bg-elevated" />
+        <div className="h-80 rounded-xl bg-elevated" />
       ) : branches.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-line px-6 py-14 text-center">
-          <GitBranch className="mx-auto size-6 text-faint" />
-          <p className="mt-3 text-sm font-semibold">No branches synced yet</p>
-          <p className="mt-1 text-[13px] text-muted">
-            Push a branch before opening a merge request.
-          </p>
-          <Button asChild variant="secondary" size="sm" className="mt-4">
-            <Link to={`${base}/repository`}>Open repository</Link>
-          </Button>
-        </div>
+        <EmptyState
+          icon={GitBranch}
+          title="No branches synced yet"
+          description="Push a branch before opening a merge request."
+          action={
+            <Button asChild variant="secondary">
+              <Link to={`${base}/repository`}>Open repository</Link>
+            </Button>
+          }
+        />
       ) : branches.length === 1 ? (
-        <div className="rounded-xl border border-dashed border-line px-6 py-14 text-center">
-          <GitPullRequest className="mx-auto size-6 text-faint" />
-          <p className="mt-3 text-sm font-semibold">Only one branch exists</p>
-          <p className="mt-1 text-[13px] text-muted">
-            Push a feature branch before opening a merge request.
-          </p>
-        </div>
+        <EmptyState
+          icon={GitPullRequest}
+          title="Only one branch exists"
+          description="Push or create a feature branch before opening a merge request."
+          action={
+            <Button asChild variant="secondary">
+              <Link to={`${base}/repository/branches`}>Manage branches</Link>
+            </Button>
+          }
+        />
       ) : (
         <form
           onSubmit={submit}
-          className="overflow-hidden rounded-xl border border-line bg-surface shadow-card"
+          className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(320px,0.75fr)]"
         >
-          <div className="grid gap-4 border-b border-line bg-canvas/40 p-5 sm:grid-cols-[1fr_auto_1fr] sm:items-end">
-            <div className="space-y-1.5">
-              <Label htmlFor="source-branch">Source branch</Label>
-              <select
-                id="source-branch"
-                value={sourceBranch}
-                onChange={(event) => setSourceBranch(event.target.value)}
-                className="h-9 w-full rounded-md border border-line bg-surface px-3 font-mono text-[12px]"
-                required
-              >
-                <option value="">Choose a branch</option>
-                {branches.map((branch) => (
-                  <option key={branch.name} value={branch.name}>
-                    {branch.name}
-                  </option>
-                ))}
-              </select>
+          <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+            <div className="grid gap-4 border-b border-line bg-canvas/50 p-5 sm:grid-cols-[1fr_auto_1fr] sm:items-end">
+              <div className="space-y-1.5">
+                <Label htmlFor="source-branch">Source branch</Label>
+                <Select
+                  id="source-branch"
+                  value={sourceBranch}
+                  onChange={(event) => setSourceBranch(event.target.value)}
+                  className="font-mono text-xs"
+                  required
+                >
+                  <option value="">Choose a branch</option>
+                  {branches.map((branch) => (
+                    <option key={branch.name} value={branch.name}>
+                      {branch.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="hidden pb-3 text-faint sm:block">
+                <ArrowRight className="size-4" strokeWidth={1.5} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="target-branch">Target branch</Label>
+                <Select
+                  id="target-branch"
+                  value={targetBranch}
+                  onChange={(event) => setTargetBranch(event.target.value)}
+                  className="font-mono text-xs"
+                  required
+                >
+                  <option value="">Choose a branch</option>
+                  {branches.map((branch) => (
+                    <option key={branch.name} value={branch.name}>
+                      {branch.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              {!sourceAvailable ||
+              !targetAvailable ||
+              sourceBranch === targetBranch ? (
+                <p className="text-xs text-red sm:col-span-3">
+                  Choose two different branches.
+                </p>
+              ) : null}
             </div>
-            <div className="hidden pb-2 text-faint sm:block">
-              <ArrowRight className="size-4" />
+
+            <div className="space-y-5 p-6">
+              <div className="space-y-1.5">
+                <Label htmlFor="mr-title">Title</Label>
+                <Input
+                  id="mr-title"
+                  autoFocus
+                  required
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder="Summarize the change"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="mr-description">Description</Label>
+                <Textarea
+                  id="mr-description"
+                  rows={8}
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  placeholder="What changed, why it changed, and what reviewers should focus on. Markdown is supported."
+                />
+              </div>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="target-branch">Target branch</Label>
-              <select
-                id="target-branch"
-                value={targetBranch}
-                onChange={(event) => setTargetBranch(event.target.value)}
-                className="h-9 w-full rounded-md border border-line bg-surface px-3 font-mono text-[12px]"
-                required
-              >
-                <option value="">Choose a branch</option>
-                {branches.map((branch) => (
-                  <option key={branch.name} value={branch.name}>
-                    {branch.name}
-                  </option>
-                ))}
-              </select>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-canvas/40 px-6 py-4">
+              <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm text-muted">
+                <input
+                  type="checkbox"
+                  checked={draft}
+                  onChange={(event) => setDraft(event.target.checked)}
+                  className="size-4 accent-[var(--accent)]"
+                />
+                Mark as draft
+              </label>
+
+              <div className="flex items-center gap-2">
+                <Button asChild variant="ghost">
+                  <Link to={`${base}/merge_requests`}>Cancel</Link>
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={
+                    create.isPending ||
+                    !title.trim() ||
+                    !sourceBranch ||
+                    !targetBranch ||
+                    sourceBranch === targetBranch
+                  }
+                >
+                  {create.isPending ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <GitPullRequest className="size-4" strokeWidth={1.5} />
+                  )}
+                  Open merge request
+                </Button>
+              </div>
             </div>
-            {!sourceAvailable ||
-            !targetAvailable ||
-            sourceBranch === targetBranch ? (
-              <p className="text-[11px] text-red sm:col-span-3">
-                Choose two different, existing branches.
-              </p>
-            ) : null}
           </div>
 
-          <div className="space-y-5 p-5">
-            <div className="space-y-1.5">
-              <Label htmlFor="mr-title">Title</Label>
-              <Input
-                id="mr-title"
-                autoFocus
-                required
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Add the thing you built"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="mr-description">Description</Label>
-              <Textarea
-                id="mr-description"
-                rows={8}
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                placeholder="What changed, why it changed, and what reviewers should look at. Markdown is supported."
-              />
-            </div>
+          <aside className="space-y-5">
+            {canCompare ? (
+              <div className="rounded-xl border border-line bg-surface p-5 shadow-card">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="mono-label">Comparison summary</p>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewOpen(true)}
+                    className="min-h-9 rounded-md px-2 text-xs font-medium text-accent hover:bg-accent-soft"
+                  >
+                    Inspect diff
+                  </button>
+                </div>
+                {compare.isLoading ? (
+                  <p className="mt-2 text-xs text-muted">Comparing branches…</p>
+                ) : compare.data ? (
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    <div className="rounded-lg border border-line bg-canvas px-3.5 py-2.5">
+                      <p className="text-xs text-faint">Commits</p>
+                      <p className="mt-1 font-mono text-lg font-medium tabular-nums text-ink">
+                        {compare.data.commits.length}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-line bg-canvas px-3.5 py-2.5">
+                      <p className="text-xs text-faint">Changed files</p>
+                      <p className="mt-1 font-mono text-lg font-medium tabular-nums text-ink">
+                        {compare.data.files.length}
+                      </p>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
-            <div className="grid gap-5 sm:grid-cols-2">
-              <div className="space-y-2">
+            <div className="space-y-4 rounded-xl border border-line bg-surface p-5 shadow-card">
+              <div className="space-y-1.5">
+                <Label htmlFor="mr-milestone">Milestone</Label>
+                <Select
+                  id="mr-milestone"
+                  value={milestoneId}
+                  onChange={(event) => setMilestoneId(event.target.value)}
+                >
+                  <option value="">None</option>
+                  {(milestones.data?.milestones ?? []).map((milestone) => (
+                    <option key={milestone.id} value={milestone.id}>
+                      {milestone.title}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div className="space-y-2 border-t border-line pt-4">
                 <div className="flex items-center gap-1.5">
-                  <Users className="size-3.5 text-muted" />
+                  <Users className="size-4 text-muted" strokeWidth={1.5} />
                   <Label>Reviewers</Label>
                 </div>
-                <div className="max-h-44 space-y-1 overflow-y-auto rounded-md border border-line p-2">
+                <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-line p-1.5">
                   {reviewerOptions.length === 0 ? (
-                    <p className="px-1 py-2 text-[11px] text-faint">
+                    <p className="px-2 py-2 text-xs text-faint">
                       No other project members yet.
                     </p>
                   ) : (
@@ -278,7 +397,7 @@ export function NewMergeRequestPage() {
                       return (
                         <label
                           key={person.id}
-                          className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1.5 text-[12px] hover:bg-canvas"
+                          className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-canvas"
                         >
                           <input
                             type="checkbox"
@@ -290,7 +409,7 @@ export function NewMergeRequestPage() {
                                   : [...current, person.id]
                               )
                             }
-                            className="accent-[var(--accent)]"
+                            className="size-4 accent-[var(--accent)]"
                           />
                           <Avatar
                             name={person.name}
@@ -305,11 +424,11 @@ export function NewMergeRequestPage() {
                 </div>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2 border-t border-line pt-4">
                 <Label>Assignees</Label>
-                <div className="max-h-44 space-y-1 overflow-y-auto rounded-md border border-line p-2">
+                <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-line p-1.5">
                   {memberOptions.length === 0 ? (
-                    <p className="px-1 py-2 text-[11px] text-faint">
+                    <p className="px-2 py-2 text-xs text-faint">
                       No project members yet.
                     </p>
                   ) : (
@@ -318,7 +437,7 @@ export function NewMergeRequestPage() {
                       return (
                         <label
                           key={person.id}
-                          className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1.5 text-[12px] hover:bg-canvas"
+                          className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-canvas"
                         >
                           <input
                             type="checkbox"
@@ -330,7 +449,7 @@ export function NewMergeRequestPage() {
                                   : [...current, person.id]
                               )
                             }
-                            className="accent-[var(--accent)]"
+                            className="size-4 accent-[var(--accent)]"
                           />
                           <Avatar
                             name={person.name}
@@ -345,116 +464,44 @@ export function NewMergeRequestPage() {
                 </div>
               </div>
             </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="mr-milestone">Milestone</Label>
-                <select
-                  id="mr-milestone"
-                  value={milestoneId}
-                  onChange={(event) => setMilestoneId(event.target.value)}
-                  className="h-9 w-full rounded-md border border-line bg-surface px-3 text-sm"
-                >
-                  <option value="">None</option>
-                  {(milestones.data?.milestones ?? []).map((milestone) => (
-                    <option key={milestone.id} value={milestone.id}>
-                      {milestone.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <label className="flex items-start gap-2.5 rounded-lg border border-line px-3 py-2.5">
-                <input
-                  type="checkbox"
-                  checked={draft}
-                  onChange={(event) => setDraft(event.target.checked)}
-                  className="mt-0.5 accent-[var(--accent)]"
-                />
-                <span>
-                  <span className="block text-[12px] font-medium">
-                    Mark as draft
-                  </span>
-                  <span className="mt-0.5 block text-[11px] text-faint">
-                    Reviewers can still comment; merge detection is unaffected.
-                  </span>
-                </span>
-              </label>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between border-t border-line bg-canvas/30 px-5 py-3">
-            <p className="hidden text-[11px] text-faint sm:block">
-              Markdown supported
-            </p>
-            <div className="flex w-full justify-end gap-2 sm:w-auto">
-              <Button asChild variant="ghost" size="sm">
-                <Link to={`${base}/merge_requests`}>Cancel</Link>
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={
-                  create.isPending ||
-                  !title.trim() ||
-                  !sourceBranch ||
-                  !targetBranch ||
-                  sourceBranch === targetBranch
-                }
-              >
-                {create.isPending ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <GitPullRequest className="size-4" />
-                )}
-                Open merge request
-              </Button>
-            </div>
-          </div>
+          </aside>
         </form>
       )}
 
-      {sourceAvailable &&
-      targetAvailable &&
-      sourceBranch &&
-      targetBranch &&
-      sourceBranch !== targetBranch ? (
-        <section className="space-y-4 pt-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line">
-            <div className="flex gap-1">
-              {(
-                [
-                  ["changes", "Changes", FileDiff, compare.data?.files.length],
-                  [
-                    "commits",
-                    "Commits",
-                    GitCommit,
-                    compare.data?.commits.length,
-                  ],
-                ] as const
-              ).map(([value, label, Icon, count]) => (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => setPreviewTab(value)}
-                  className={cn(
-                    "relative flex h-10 items-center gap-1.5 px-3 text-[12px] font-medium text-muted transition-colors hover:text-ink",
-                    previewTab === value &&
-                      "text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-accent"
-                  )}
-                >
-                  <Icon className="size-3.5" />
-                  {label}
-                  {typeof count === "number" ? (
-                    <span className="font-mono text-[10px] tabular-nums text-faint">
-                      {count}
-                    </span>
-                  ) : null}
-                </button>
-              ))}
-            </div>
-            <span className="pb-2 font-mono text-[11px] text-faint">
+      <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+        <DialogContent className="max-w-5xl">
+          <DialogHeader>
+            <DialogTitle className="font-mono text-base">
               {sourceBranch} → {targetBranch}
-            </span>
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="mb-4 flex gap-1 border-b border-line">
+            {(
+              [
+                ["changes", "Changes", FileDiff, compare.data?.files.length],
+                ["commits", "Commits", GitCommit, compare.data?.commits.length],
+              ] as const
+            ).map(([value, label, Icon, count]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setPreviewTab(value)}
+                className={cn(
+                  "relative flex h-11 items-center gap-2 px-3.5 text-sm font-medium text-muted transition-colors hover:text-ink",
+                  previewTab === value &&
+                    "text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-accent"
+                )}
+              >
+                <Icon className="size-4" strokeWidth={1.5} />
+                {label}
+                {typeof count === "number" ? (
+                  <span className="font-mono text-xs tabular-nums text-faint">
+                    {count}
+                  </span>
+                ) : null}
+              </button>
+            ))}
           </div>
 
           {previewTab === "changes" ? (
@@ -494,15 +541,11 @@ export function NewMergeRequestPage() {
               }
             />
           ) : (
-            <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+            <div className="overflow-hidden rounded-xl border border-line bg-surface">
               {compare.isLoading ? (
-                <div className="divide-y divide-line">
-                  {[1, 2].map((key) => (
-                    <div key={key} className="h-14 bg-elevated/60" />
-                  ))}
-                </div>
+                <div className="h-32 bg-elevated/60" />
               ) : (compare.data?.commits.length ?? 0) === 0 ? (
-                <p className="px-5 py-10 text-center text-[13px] text-muted">
+                <p className="px-5 py-10 text-center text-sm text-muted">
                   No commits ahead of {targetBranch}.
                 </p>
               ) : (
@@ -510,35 +553,32 @@ export function NewMergeRequestPage() {
                   {compare.data?.commits.map((commit) => (
                     <div
                       key={commit.hash}
-                      className="flex items-start gap-3 px-4 py-3"
+                      className="flex items-center gap-3 px-4 py-3"
                     >
-                      <GitCommit className="mt-0.5 size-4 shrink-0 text-faint" />
+                      <GitCommit
+                        className="size-4 shrink-0 text-faint"
+                        strokeWidth={1.5}
+                      />
                       <div className="min-w-0 flex-1">
-                        <Link
-                          to={`${base}/repository/commits/${commit.hash}`}
-                          className="line-clamp-1 text-[13px] font-medium text-ink hover:text-accent"
-                        >
+                        <p className="truncate text-sm font-medium text-ink">
                           {commit.message.split("\n")[0]}
-                        </Link>
-                        <p className="mt-0.5 text-[11px] text-faint">
+                        </p>
+                        <p className="mt-0.5 text-xs text-faint">
                           {commit.author.name} ·{" "}
                           {relativeTime(commit.committedAt)}
                         </p>
                       </div>
-                      <Link
-                        to={`${base}/repository/commits/${commit.hash}`}
-                        className="shrink-0 rounded-md border border-line px-2 py-1 font-mono text-[10px] text-muted hover:text-ink"
-                      >
+                      <span className="font-mono text-xs text-muted">
                         {commit.hash.slice(0, 8)}
-                      </Link>
+                      </span>
                     </div>
                   ))}
                 </div>
               )}
             </div>
           )}
-        </section>
-      ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

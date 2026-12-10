@@ -21,7 +21,184 @@ import {
   mergeRemoteBranches,
 } from "@worker/services/git-write";
 
-type DisposableRepo = ArtifactsRepo & { [Symbol.dispose]?: () => void };
+type MaybeDisposable = { [Symbol.dispose]?: () => void };
+type DisposableRepo = ArtifactsRepo & MaybeDisposable;
+
+function hasDisposer(value: unknown): value is MaybeDisposable {
+  if (!value || (typeof value !== "object" && typeof value !== "function")) {
+    return false;
+  }
+  return typeof (value as MaybeDisposable)[Symbol.dispose] === "function";
+}
+
+/**
+ * Releases Cap'n Web / workerd RPC stubs and plain-object RPC return payloads.
+ * Under remote-binding dev (`workers-sdk#15830`), Cap'n Web attaches an own
+ * `Symbol.dispose` to every returned object/array; leaving those undisposed
+ * pins the underlying remote-proxy WebSocket session open until Cloudflare
+ * load-sheds it with `Error: internal error; reference = ...`.
+ */
+function disposeRpcValue(value: unknown): void {
+  if (!hasDisposer(value)) return;
+  try {
+    value[Symbol.dispose]?.();
+  } catch {
+    // The remote proxy or service may already have released the capability.
+  }
+}
+
+function cloneCreatedRepository(created: CreatedRepository): CreatedRepository {
+  return {
+    id: created.id,
+    name: created.name,
+    description: created.description,
+    defaultBranch: created.defaultBranch,
+    remote: created.remote,
+    token: created.token,
+  };
+}
+
+function cloneRepoInfo(info: ArtifactsRepoInfo): ArtifactsRepoInfo {
+  return {
+    id: info.id,
+    name: info.name,
+    description: info.description,
+    defaultBranch: info.defaultBranch,
+    createdAt: info.createdAt,
+    updatedAt: info.updatedAt,
+    lastPushAt: info.lastPushAt,
+    source: info.source,
+    readOnly: info.readOnly,
+    remote: info.remote,
+  };
+}
+
+function cloneToken(token: ArtifactsToken): ArtifactsToken {
+  return {
+    id: token.id,
+    plaintext: token.plaintext,
+    scope: token.scope,
+    expiresAt: token.expiresAt,
+  };
+}
+
+function cloneTokenInfo(token: ArtifactsTokenInfo): ArtifactsTokenInfo {
+  return {
+    id: token.id,
+    scope: token.scope,
+    state: token.state,
+    createdAt: token.createdAt,
+    expiresAt: token.expiresAt,
+  };
+}
+
+function cloneCommit(commit: ArtifactsCommit): ArtifactsCommit {
+  return {
+    hash: commit.hash,
+    treeHash: commit.treeHash,
+    message: commit.message,
+    author: {
+      name: commit.author.name,
+      email: commit.author.email,
+    },
+    committer: {
+      name: commit.committer.name,
+      email: commit.committer.email,
+    },
+    parents: [...commit.parents],
+    authoredAt: commit.authoredAt,
+    committedAt: commit.committedAt,
+  };
+}
+
+function cloneTreeEntry(entry: ArtifactsTreeEntry): ArtifactsTreeEntry {
+  return {
+    name: entry.name,
+    mode: entry.mode,
+    hash: entry.hash,
+    type: entry.type,
+  };
+}
+
+async function materializeDisposableBlob(
+  blob: Blob | null
+): Promise<Blob | null> {
+  if (!blob) return null;
+  if (!hasDisposer(blob)) return blob;
+  try {
+    const bytes = await blob.arrayBuffer();
+    return new Blob([bytes], { type: blob.type });
+  } finally {
+    disposeRpcValue(blob);
+  }
+}
+
+function wrapRepositoryHandle(repo: ArtifactsRepo): ArtifactsRepoLike {
+  return {
+    async info() {
+      const raw = await repo.info();
+      try {
+        return cloneRepoInfo(raw);
+      } finally {
+        disposeRpcValue(raw);
+      }
+    },
+    async createToken(scope, ttl) {
+      const raw = await repo.createToken(scope, ttl);
+      try {
+        return cloneToken(raw);
+      } finally {
+        disposeRpcValue(raw);
+      }
+    },
+    async listTokens() {
+      const raw = await repo.listTokens();
+      try {
+        return {
+          tokens: raw.tokens.map(cloneTokenInfo),
+          total: raw.total,
+        };
+      } finally {
+        disposeRpcValue(raw);
+      }
+    },
+    async revokeToken(tokenOrId) {
+      const raw = await repo.revokeToken(tokenOrId);
+      disposeRpcValue(raw);
+      return Boolean(raw);
+    },
+    async readCommit(hash) {
+      const raw = await repo.readCommit(hash);
+      try {
+        return raw ? cloneCommit(raw) : null;
+      } finally {
+        disposeRpcValue(raw);
+      }
+    },
+    async readTree(hash) {
+      const raw = await repo.readTree(hash);
+      try {
+        return raw ? raw.map(cloneTreeEntry) : null;
+      } finally {
+        disposeRpcValue(raw);
+      }
+    },
+    async readBlob(hash) {
+      return materializeDisposableBlob(await repo.readBlob(hash));
+    },
+    async readFile(args) {
+      return materializeDisposableBlob(await repo.readFile(args));
+    },
+    async log(opts) {
+      const raw = await repo.log(opts);
+      try {
+        return raw.map(cloneCommit);
+      } finally {
+        disposeRpcValue(raw);
+      }
+    },
+  };
+}
 
 export class WorkerGitStorage implements GitStorage {
   constructor(private readonly binding: Artifacts) {}
@@ -35,14 +212,11 @@ export class WorkerGitStorage implements GitStorage {
     }
   ): Promise<CreatedRepository> {
     const created = await this.binding.create(name, opts);
-    return {
-      id: created.id,
-      name: created.name,
-      description: created.description,
-      defaultBranch: created.defaultBranch,
-      remote: created.remote,
-      token: created.token,
-    };
+    try {
+      return cloneCreatedRepository(created);
+    } finally {
+      disposeRpcValue(created);
+    }
   }
 
   async importRepository(
@@ -56,14 +230,11 @@ export class WorkerGitStorage implements GitStorage {
         opts: { description: input.target.description },
       },
     });
-    return {
-      id: created.id,
-      name: created.name,
-      description: created.description,
-      defaultBranch: created.defaultBranch,
-      remote: created.remote,
-      token: created.token,
-    };
+    try {
+      return cloneCreatedRepository(created);
+    } finally {
+      disposeRpcValue(created);
+    }
   }
 
   async getRepositoryInfo(name: string): Promise<ArtifactsRepoInfo> {
@@ -71,7 +242,9 @@ export class WorkerGitStorage implements GitStorage {
   }
 
   async deleteRepository(name: string): Promise<boolean> {
-    return this.binding.delete(name);
+    const deleted = await this.binding.delete(name);
+    disposeRpcValue(deleted);
+    return Boolean(deleted);
   }
 
   async withRepository<T>(
@@ -80,13 +253,9 @@ export class WorkerGitStorage implements GitStorage {
   ): Promise<T> {
     const repo = (await this.binding.get(name)) as DisposableRepo;
     try {
-      return await fn(repo);
+      return await fn(wrapRepositoryHandle(repo));
     } finally {
-      try {
-        repo[Symbol.dispose]?.();
-      } catch {
-        // The service may already have released the capability.
-      }
+      disposeRpcValue(repo);
     }
   }
 
@@ -95,15 +264,9 @@ export class WorkerGitStorage implements GitStorage {
     scope: "read" | "write",
     ttlSeconds: number
   ): Promise<ArtifactsToken> {
-    return this.withRepository(name, async (repo) => {
-      const token = await repo.createToken(scope, ttlSeconds);
-      return {
-        id: token.id,
-        plaintext: token.plaintext,
-        scope: token.scope,
-        expiresAt: token.expiresAt,
-      };
-    });
+    return this.withRepository(name, (repo) =>
+      repo.createToken(scope, ttlSeconds)
+    );
   }
 
   async revokeToken(name: string, tokenOrId: string): Promise<boolean> {
@@ -148,8 +311,13 @@ export class WorkerGitStorage implements GitStorage {
   }
 
   async listRefs(name: string): Promise<ServerRef[]> {
-    const info = await this.getRepositoryInfo(name);
-    const token = await this.createToken(name, "read", 60);
+    const { info, token } = await this.withRepository(name, async (repo) => {
+      const [repoInfo, readToken] = await Promise.all([
+        repo.info(),
+        repo.createToken("read", 60),
+      ]);
+      return { info: repoInfo, token: readToken };
+    });
     try {
       const refs = await git.listServerRefs({
         http,

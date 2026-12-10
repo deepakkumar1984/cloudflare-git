@@ -11,13 +11,16 @@ import {
 } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { EmptyState } from "@/components/EmptyState";
+import { ErrorState, ListSkeleton } from "@/components/FeedbackState";
+import { PageHeader } from "@/components/PageHeader";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useMe, useMergeRequests } from "@/lib/queries";
 import type { MergeRequestSummary } from "@/lib/types";
-import { cn, relativeTime } from "@/lib/utils";
+import { cn, formatWorkState, relativeTime } from "@/lib/utils";
 import { useProjectContext } from "./ProjectLayout";
 
 const stateOptions = [
@@ -66,57 +69,55 @@ export function MergeRequestsPage() {
   });
 
   const total = mergeRequests.data?.total ?? 0;
-
   const hasFilters = Boolean(query.trim() || reviewer);
 
   return (
-    <div className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-baseline gap-2.5">
-          <h1 className="text-lg font-medium text-ink">Merge requests</h1>
-          <span className="font-mono text-xs tabular-nums text-faint">
-            {total} {state === "all" ? "total" : state}
-          </span>
-        </div>
-        {context.canWriteGit ? (
-          <Button asChild variant="primary" size="sm">
-            <Link to={`${base}/merge_requests/new`}>
-              <Plus className="size-4" strokeWidth={1.5} />
-              New merge request
-            </Link>
-          </Button>
-        ) : null}
-      </header>
+    <div className="space-y-5">
+      <PageHeader
+        title="Merge requests"
+        meta={`${total} ${state === "all" ? "total" : formatWorkState(state).toLowerCase()}`}
+        actions={
+          context.canWriteGit ? (
+            <Button asChild variant="primary">
+              <Link to={`${base}/merge_requests/new`}>
+                <Plus className="size-4" strokeWidth={1.5} />
+                New merge request
+              </Link>
+            </Button>
+          ) : null
+        }
+      />
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="inline-flex rounded-lg border border-line bg-elevated p-0.5">
+        <div className="inline-flex shrink-0 overflow-x-auto rounded-xl border border-line bg-elevated p-1">
           {stateOptions.map((option) => (
             <button
               key={option.value}
               type="button"
               onClick={() => setState(option.value)}
               className={cn(
-                "flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors",
+                "flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium transition-colors",
                 state === option.value
                   ? "bg-surface text-ink shadow-card"
                   : "text-muted hover:text-ink"
               )}
             >
-              <option.icon className="size-3.5" strokeWidth={1.5} />
+              <option.icon className="size-4" strokeWidth={1.5} />
               {option.label}
             </button>
           ))}
         </div>
+
         <div className="relative min-w-0 flex-1">
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint"
+            className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint"
             strokeWidth={1.5}
           />
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search merge requests"
-            className="pl-9 pr-8"
+            className="pl-10 pr-11"
             aria-label="Search merge requests"
           />
           {query ? (
@@ -124,12 +125,13 @@ export function MergeRequestsPage() {
               type="button"
               onClick={() => setQuery("")}
               aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-faint hover:text-ink"
+              className="absolute right-0.5 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-md text-faint hover:text-ink"
             >
-              <X className="size-3.5" strokeWidth={1.5} />
+              <X className="size-4" strokeWidth={1.5} />
             </button>
           ) : null}
         </div>
+
         <button
           type="button"
           onClick={() => {
@@ -139,7 +141,7 @@ export function MergeRequestsPage() {
             );
           }}
           className={cn(
-            "flex h-9 items-center justify-center gap-2 rounded-lg border px-3 text-[13px] font-medium transition-colors",
+            "flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg border px-4 text-[13px] font-medium transition-colors",
             reviewer
               ? "border-accent/30 bg-accent-soft text-accent-strong"
               : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
@@ -150,39 +152,29 @@ export function MergeRequestsPage() {
         </button>
       </div>
 
-      <div className="min-h-[240px] overflow-hidden rounded-xl border border-line bg-surface shadow-card">
-        {mergeRequests.isLoading ? (
-          <div className="divide-y divide-line">
-            {[1, 2, 3, 4].map((key) => (
-              <div key={key} className="px-4 py-3.5">
-                <div className="h-4 w-72 rounded bg-elevated" />
-                <div className="mt-2 h-3 w-52 rounded bg-elevated" />
-              </div>
-            ))}
-          </div>
-        ) : mergeRequests.error ? (
-          <div className="flex min-h-[240px] items-center justify-center px-5 text-[13px] text-muted">
-            Could not load merge requests
-          </div>
-        ) : (mergeRequests.data?.mergeRequests.length ?? 0) === 0 ? (
-          <div className="flex min-h-[240px] flex-col items-center justify-center px-5 text-center">
-            <GitPullRequest className="size-5 text-faint" strokeWidth={1.5} />
-            <p className="mt-3 text-sm font-medium text-ink">
-              {hasFilters
-                ? "No merge requests match these filters"
-                : "No merge requests yet"}
-            </p>
-            <p className="mt-1 text-[13px] text-muted">
-              {hasFilters
-                ? "Clear filters to see all merge requests"
-                : "Push a branch and start a review"}
-            </p>
-            {hasFilters ? (
+      {mergeRequests.isLoading ? (
+        <ListSkeleton rows={4} />
+      ) : mergeRequests.error ? (
+        <ErrorState
+          title="Could not load merge requests"
+          onRetry={() => void mergeRequests.refetch()}
+        />
+      ) : (mergeRequests.data?.mergeRequests.length ?? 0) === 0 ? (
+        <EmptyState
+          icon={GitPullRequest}
+          title={
+            hasFilters ? "No matching merge requests" : "No merge requests yet"
+          }
+          description={
+            hasFilters
+              ? "Clear filters to see all merge requests in this project."
+              : "Push a branch and open a merge request to start a code review."
+          }
+          action={
+            hasFilters ? (
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
-                className="mt-4"
                 onClick={() => {
                   setQuery("");
                   setReviewer("");
@@ -191,17 +183,22 @@ export function MergeRequestsPage() {
                 Clear filters
               </Button>
             ) : context.canWriteGit ? (
-              <Button asChild variant="secondary" size="sm" className="mt-4">
-                <Link to={`${base}/merge_requests/new`}>New merge request</Link>
+              <Button asChild variant="primary">
+                <Link to={`${base}/merge_requests/new`}>
+                  <Plus className="size-4" strokeWidth={1.5} />
+                  New merge request
+                </Link>
               </Button>
-            ) : null}
-          </div>
-        ) : (
+            ) : null
+          }
+        />
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
           <div className="divide-y divide-line">
             {mergeRequests.data?.mergeRequests.map((mr) => (
               <div
                 key={mr.id}
-                className="flex items-start gap-3 px-4 py-3 transition-colors hover:bg-elevated/60"
+                className="flex items-start gap-3.5 px-5 py-3.5 transition-colors hover:bg-elevated/50"
               >
                 <StateIcon state={mr.state} />
                 <div className="min-w-0 flex-1">
@@ -217,7 +214,7 @@ export function MergeRequestsPage() {
                       <Badge tone="accent">Manually merged</Badge>
                     ) : null}
                     {mr.mergeDetection === "heuristic" ? (
-                      <Badge tone="accent">Heuristic merge</Badge>
+                      <Badge tone="accent">Auto-detected merge</Badge>
                     ) : null}
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-faint">
@@ -234,12 +231,12 @@ export function MergeRequestsPage() {
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
                   <span className="hidden items-center gap-1 font-mono text-xs tabular-nums text-faint sm:flex">
-                    <MessageSquare className="size-3.5" strokeWidth={1.5} />
+                    <MessageSquare className="size-4" strokeWidth={1.5} />
                     {mr.reviewers.length}
                   </span>
                   <span className="hidden items-center gap-1 font-mono text-xs tabular-nums text-faint sm:flex">
                     <CheckCircle2
-                      className="size-3.5 text-green"
+                      className="size-4 text-green"
                       strokeWidth={1.5}
                     />
                     {mr.approvalCount}
@@ -250,7 +247,7 @@ export function MergeRequestsPage() {
                         key={person.id}
                         name={person.name}
                         src={person.image}
-                        className="size-6 border-2 border-surface"
+                        className="size-7 border-2 border-surface"
                       />
                     ))}
                   </div>
@@ -258,8 +255,8 @@ export function MergeRequestsPage() {
               </div>
             ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

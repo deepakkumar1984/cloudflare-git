@@ -292,16 +292,16 @@ export function ImportProjectPage() {
 
   if (isLoading) {
     return (
-      <div className="mx-auto w-full max-w-6xl space-y-5">
+      <div className="space-y-5">
         <div className="h-8 w-48 rounded-lg bg-elevated" />
-        <div className="h-[560px] rounded-xl bg-elevated" />
+        <div className="h-[520px] rounded-xl bg-elevated" />
       </div>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="mx-auto w-full max-w-6xl rounded-xl border border-dashed border-line px-6 py-20 text-center">
+      <div className="rounded-xl border border-dashed border-line px-6 py-20 text-center">
         <p className="text-sm font-medium">Group not found</p>
         <Button asChild variant="secondary" className="mt-4">
           <Link to="/groups">Back to groups</Link>
@@ -313,7 +313,7 @@ export function ImportProjectPage() {
   const { group } = data;
   if (!group.canCreateProject) {
     return (
-      <div className="mx-auto w-full max-w-6xl rounded-xl border border-dashed border-line px-6 py-20 text-center">
+      <div className="rounded-xl border border-dashed border-line px-6 py-20 text-center">
         <Lock className="mx-auto size-5 text-faint" strokeWidth={1.5} />
         <p className="mt-3 text-sm font-medium">
           You cannot import projects here
@@ -330,7 +330,7 @@ export function ImportProjectPage() {
 
   if (group.archivedAt) {
     return (
-      <div className="mx-auto w-full max-w-6xl rounded-xl border border-dashed border-line px-6 py-20 text-center">
+      <div className="rounded-xl border border-dashed border-line px-6 py-20 text-center">
         <GitFork className="mx-auto size-5 text-faint" strokeWidth={1.5} />
         <p className="mt-3 text-sm font-medium">This group is archived</p>
         <p className="mt-1 text-[13px] text-muted">
@@ -482,7 +482,7 @@ export function ImportProjectPage() {
                   }
                   onClick={() => setVisibility(option.value)}
                   className={cn(
-                    "flex h-9 items-center justify-center gap-2 rounded-lg border px-3 text-[13px] font-medium transition-colors disabled:opacity-45",
+                    "flex h-11 items-center justify-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors disabled:opacity-45",
                     visibility === option.value
                       ? "border-accent bg-accent-soft text-accent-strong"
                       : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
@@ -540,18 +540,18 @@ export function ImportProjectPage() {
   );
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-5">
+    <div className="space-y-6">
       <div>
         <Link
           to={`/groups/${groupSlug}`}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted transition-colors hover:text-ink"
+          className="inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-muted transition-colors hover:text-ink"
         >
           <ArrowLeft className="size-3.5" strokeWidth={1.5} />
           {group.name}
         </Link>
 
         <div className="mt-2 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-          <h1 className="text-xl font-medium tracking-[-0.015em] text-ink">
+          <h1 className="text-2xl font-medium tracking-[-0.02em] text-ink">
             Import repository
           </h1>
           <span className="font-mono text-xs text-faint">{group.slug}</span>
@@ -560,16 +560,14 @@ export function ImportProjectPage() {
 
       {me.data?.artifactsFake ? (
         <div className="rounded-xl border border-accent/25 bg-accent-soft px-4 py-3 text-[13px] leading-5 text-accent-strong">
-          <span className="font-medium">Demo Artifacts mode.</span> Imports
-          create local placeholder files instead of fetching real source. Set{" "}
-          <code className="font-mono text-xs">ARTIFACTS_FAKE=false</code> and
-          re-import to load actual code.
+          <span className="font-medium">Demo mode is active.</span> Imports
+          create local placeholder files instead of fetching real source.
         </div>
       ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-line bg-elevated p-0.5">
+          <div className="inline-flex rounded-xl border border-line bg-elevated p-1">
             {[
               { value: "url" as const, label: "Repository URL" },
               { value: "browse" as const, label: "Browse connected repos" },
@@ -579,7 +577,7 @@ export function ImportProjectPage() {
                 type="button"
                 onClick={() => chooseSourceMode(mode.value)}
                 className={cn(
-                  "h-8 rounded-md px-3 text-[13px] font-medium transition-colors",
+                  "min-h-9 rounded-lg px-3.5 text-sm font-medium transition-colors",
                   sourceMode === mode.value
                     ? "bg-surface text-ink shadow-card"
                     : "text-muted hover:text-ink"
@@ -591,14 +589,14 @@ export function ImportProjectPage() {
           </div>
 
           {sourceMode === "browse" ? (
-            <div className="inline-flex rounded-lg border border-line bg-elevated p-0.5">
+            <div className="inline-flex rounded-xl border border-line bg-elevated p-1">
               {(["github", "gitlab"] as const).map((item) => (
                 <button
                   key={item}
                   type="button"
                   onClick={() => chooseProvider(item)}
                   className={cn(
-                    "h-8 rounded-md px-3 text-[13px] font-medium transition-colors",
+                    "min-h-9 rounded-lg px-3.5 text-sm font-medium transition-colors",
                     provider === item
                       ? "bg-surface text-ink shadow-card"
                       : "text-muted hover:text-ink"

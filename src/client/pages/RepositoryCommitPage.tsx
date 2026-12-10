@@ -1,6 +1,7 @@
 import { ArrowLeft, Folder, GitCommitHorizontal, GitMerge } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { DiffBrowser } from "@/components/DiffBrowser";
+import { ErrorState } from "@/components/FeedbackState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api, qs } from "@/lib/api";
@@ -23,22 +24,22 @@ export function RepositoryCommitPage() {
   );
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           to={`${base}/repository/commits`}
-          className="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted hover:text-ink"
+          className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-muted hover:text-ink"
         >
-          <ArrowLeft className="size-3.5" />
+          <ArrowLeft className="size-4" strokeWidth={1.5} />
           Commit history
         </Link>
         {commit.data ? (
-          <Button asChild variant="secondary" size="sm">
+          <Button asChild variant="secondary">
             <Link
               to={`${base}/repository?ref=${encodeURIComponent(commit.data.commit.hash)}`}
             >
-              <Folder className="size-3.5" />
-              Browse files
+              <Folder className="size-4" strokeWidth={1.5} />
+              Browse files at commit
             </Link>
           </Button>
         ) : null}
@@ -47,79 +48,74 @@ export function RepositoryCommitPage() {
       {commit.isLoading ? (
         <div className="h-72 rounded-xl bg-elevated" />
       ) : commit.error || !commit.data ? (
-        <div className="rounded-xl border border-dashed border-line px-6 py-16 text-center">
-          <p className="text-sm font-semibold">Commit not found</p>
-        </div>
+        <ErrorState
+          title="Commit not found"
+          description="This commit hash may not exist in this repository."
+          onRetry={() => void commit.refetch()}
+        />
       ) : (
         <>
-          <header className="rounded-xl border border-line bg-surface p-5 shadow-card">
-            <div className="flex items-start gap-3">
+          <header className="rounded-xl border border-line bg-surface p-6 shadow-card">
+            <div className="flex items-start gap-3.5">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-line bg-canvas text-muted">
                 {commit.data.commit.parents.length > 1 ? (
-                  <GitMerge className="size-4" />
+                  <GitMerge className="size-4" strokeWidth={1.5} />
                 ) : (
-                  <GitCommitHorizontal className="size-4" />
+                  <GitCommitHorizontal className="size-4" strokeWidth={1.5} />
                 )}
               </span>
-              <div className="min-w-0">
-                <p className="whitespace-pre-wrap text-[15px] font-semibold leading-6 text-ink">
+              <div className="min-w-0 flex-1">
+                <p className="whitespace-pre-wrap text-base font-medium leading-6 text-ink">
                   {commit.data.commit.message}
                 </p>
-                <p className="mt-2 text-[12px] text-muted">
+                <p className="mt-1.5 text-[13px] text-muted">
                   <span className="font-medium text-ink">
                     {commit.data.commit.author.name}
                   </span>{" "}
-                  &lt;{commit.data.commit.author.email}&gt; committed{" "}
-                  {dateTime(commit.data.commit.committedAt)}
+                  committed {dateTime(commit.data.commit.committedAt)}
                 </p>
               </div>
             </div>
-            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-              <Badge tone="outline">
-                <span className="font-mono">{commit.data.commit.hash}</span>
-              </Badge>
-              <span className="text-[11px] text-faint">
-                {context.project.name}
-              </span>
-            </div>
-          </header>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-xl border border-line bg-surface p-4 shadow-card">
-              <p className="mono-label">Parents</p>
-              {commit.data.commit.parents.length === 0 ? (
-                <p className="mt-2 text-[12px] text-muted">Root commit</p>
-              ) : (
-                <div className="mt-2 space-y-2">
-                  {commit.data.commit.parents.map((parent) => (
-                    <Link
-                      key={parent}
-                      to={`${base}/repository/commits/${parent}`}
-                      className="block truncate font-mono text-[11px] text-accent hover:underline"
-                    >
-                      {parent}
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className="rounded-xl border border-line bg-surface p-4 shadow-card">
-              <p className="mono-label">Committer</p>
-              <p className="mt-2 text-[12px] text-ink">
-                {commit.data.commit.committer.name}
-              </p>
-              <p className="font-mono text-[10px] text-faint">
-                {commit.data.commit.committer.email}
-              </p>
-              <p className="mt-2 text-[10px] text-faint">
-                Authored {dateTime(commit.data.commit.authoredAt)}
-              </p>
-            </div>
-          </div>
+            <dl className="mt-5 grid gap-4 border-t border-line pt-4 text-xs sm:grid-cols-3">
+              <div>
+                <dt className="text-faint">Commit</dt>
+                <dd className="mt-1">
+                  <Badge tone="outline">
+                    <span className="font-mono">
+                      {commit.data.commit.hash.slice(0, 12)}
+                    </span>
+                  </Badge>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-faint">Parents</dt>
+                <dd className="mt-1 flex flex-wrap gap-1.5 font-mono">
+                  {commit.data.commit.parents.length === 0 ? (
+                    <span className="text-muted">Root commit</span>
+                  ) : (
+                    commit.data.commit.parents.map((parent) => (
+                      <Link
+                        key={parent}
+                        to={`${base}/repository/commits/${parent}`}
+                        className="text-accent hover:underline"
+                      >
+                        {parent.slice(0, 10)}
+                      </Link>
+                    ))
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-faint">Project</dt>
+                <dd className="mt-1 text-ink">{context.project.name}</dd>
+              </div>
+            </dl>
+          </header>
 
           <section className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-ink">Changeset</h2>
+              <h2 className="text-[15px] font-medium text-ink">Changes</h2>
               {diff.data ? (
                 <span className="font-mono text-xs tabular-nums text-faint">
                   {diff.data.files.length} file

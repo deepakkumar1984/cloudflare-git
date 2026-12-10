@@ -638,20 +638,22 @@ export async function getBranches(
     const missingShas = uniqueShas.filter((sha) => !bySha.has(sha));
     if (missingShas.length > 0) {
       const fetchedInputs: CommitMetadataInput[] = [];
-      for (const sha of missingShas.slice(0, 50)) {
-        const read = await storage
-          .readCommit(project.artifactsRepoName, sha)
-          .catch(() => null);
-        if (!read) continue;
-        const input = toCommitInput(read);
-        fetchedInputs.push(input);
-        bySha.set(sha, {
-          hash: input.hash,
-          message: input.message,
-          author: input.author,
-          committedAt: input.committedAt.toISOString(),
-        });
-      }
+      await storage
+        .withRepository(project.artifactsRepoName, async (repo) => {
+          for (const sha of missingShas.slice(0, 50)) {
+            const read = await repo.readCommit(sha).catch(() => null);
+            if (!read) continue;
+            const input = toCommitInput(read);
+            fetchedInputs.push(input);
+            bySha.set(sha, {
+              hash: input.hash,
+              message: input.message,
+              author: input.author,
+              committedAt: input.committedAt.toISOString(),
+            });
+          }
+        })
+        .catch(() => {});
       if (fetchedInputs.length > 0) {
         await upsertCommits(db, project.id, fetchedInputs).catch(() => {});
       }
@@ -953,30 +955,36 @@ export async function getTags(
     ])
   );
 
-  const tags = [];
-  for (const ref of refs) {
-    const name = ref.refName.replace(/^refs\/tags\//, "");
-    let commit = bySha.get(ref.sha) ?? null;
-    // Annotated tags point at a tag object, not a commit. Peel lazily by
-    // asking storage for the tag's log, which resolves to the tagged commit.
-    if (!commit) {
-      const [peeled] = await storage.log(project.artifactsRepoName, {
-        ref: name,
-        limit: 1,
-      });
-      if (peeled) {
+  // Annotated tags point at a tag object, not a commit. Peel lazily by
+  // asking storage for the tag's log, which resolves to the tagged commit.
+  const uncachedTags = refs.filter((ref) => !bySha.has(ref.sha));
+  if (uncachedTags.length > 0) {
+    const peeledInputs: CommitMetadataInput[] = [];
+    await storage.withRepository(project.artifactsRepoName, async (repo) => {
+      for (const ref of uncachedTags) {
+        const name = ref.refName.replace(/^refs\/tags\//, "");
+        const [peeled] = await repo.log({ ref: name, limit: 1 });
+        if (!peeled) continue;
         const input = toCommitInput(peeled);
-        await upsertCommits(db, project.id, [input]);
-        commit = {
+        peeledInputs.push(input);
+        bySha.set(ref.sha, {
           sha: input.hash,
           message: input.message,
           authorName: input.author.name,
           authorEmail: input.author.email,
           committedAt: input.committedAt,
-        };
+        });
       }
+    });
+    if (peeledInputs.length > 0) {
+      await upsertCommits(db, project.id, peeledInputs);
     }
-    tags.push({
+  }
+
+  const tags = refs.map((ref) => {
+    const name = ref.refName.replace(/^refs\/tags\//, "");
+    const commit = bySha.get(ref.sha) ?? null;
+    return {
       name,
       sha: commit ? commit.sha : ref.sha,
       updatedAt: ref.updatedAt.toISOString(),
@@ -988,8 +996,8 @@ export async function getTags(
             committedAt: commit.committedAt.toISOString(),
           }
         : null,
-    });
-  }
+    };
+  });
 
   return tags.sort((a, b) => {
     const aTime = a.commit ? Date.parse(a.commit.committedAt) : 0;
@@ -1003,19 +1011,22 @@ export async function getReadme(
   storage: GitStorage,
   project: Project
 ): Promise<{ path: string; content: string } | null> {
-  for (const name of ["README.md", "readme.md", "README", "README.txt"]) {
-    const blob = await storage.readFile(
-      project.artifactsRepoName,
-      project.defaultBranch,
-      name
-    );
-    if (!blob) continue;
-    if (blob.size > 512 * 1_024) continue;
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    if (bytes.subarray(0, Math.min(bytes.length, 8_192)).includes(0)) continue;
-    return { path: name, content: new TextDecoder().decode(bytes) };
-  }
-  return null;
+  return storage.withRepository(project.artifactsRepoName, async (repo) => {
+    for (const name of ["README.md", "readme.md", "README", "README.txt"]) {
+      const blob = await repo.readFile({
+        ref: project.defaultBranch,
+        path: name,
+      });
+      if (!blob) continue;
+      if (blob.size > 512 * 1_024) continue;
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (bytes.subarray(0, Math.min(bytes.length, 8_192)).includes(0)) {
+        continue;
+      }
+      return { path: name, content: new TextDecoder().decode(bytes) };
+    }
+    return null;
+  });
 }
 
 /**

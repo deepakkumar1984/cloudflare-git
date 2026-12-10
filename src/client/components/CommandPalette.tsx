@@ -376,7 +376,7 @@ export function CommandPalette({
                         onMouseEnter={() => setActive(index)}
                         onClick={() => select(item)}
                         className={cn(
-                          "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors",
+                          "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left transition-colors",
                           active === index
                             ? "bg-elevated text-ink"
                             : "text-muted"
@@ -386,7 +386,7 @@ export function CommandPalette({
                           className="size-4 shrink-0 text-faint"
                           strokeWidth={1.5}
                         />
-                        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
                           {item.label}
                         </span>
                         {item.hint ? (

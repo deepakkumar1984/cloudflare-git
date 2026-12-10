@@ -1,20 +1,23 @@
 import { and, eq } from "drizzle-orm";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "@db/client";
 import {
   mergeRequestApprovals,
   mergeRequestReviewers,
   mergeRequests,
+  projects,
   user,
   type Project,
 } from "@db/schema";
 import { FakeGitStorage } from "@worker/artifacts/fake-storage";
+import { WorkerGitStorage } from "@worker/artifacts/worker-storage";
 import { allocateIid } from "@worker/services/iid";
 import {
   detectMergesForTargetPush,
   isAncestor,
   updateOpenMrsForSourcePush,
 } from "@worker/services/merge-detection";
+import { reconcileStaleProjects } from "@worker/services/reconcile";
 import {
   closeTestDatabase,
   getTestDatabase,
@@ -302,5 +305,23 @@ describe("merge detection", () => {
       .where(eq(mergeRequestReviewers.mergeRequestId, mr.id))
       .limit(1);
     expect(review?.state).toBe("pending");
+  });
+
+  it("skips fake-artifacts.local projects during live WorkerGitStorage reconciliation", async () => {
+    await db
+      .update(projects)
+      .set({
+        artifactsRemote: `https://fake-artifacts.local/git/cloudflare-git/${project.artifactsRepoName}.git`,
+        lastSyncedAt: new Date(Date.now() - 60 * 60 * 1_000),
+      })
+      .where(eq(projects.id, project.id));
+
+    const getSpy = vi.fn();
+    const liveStorage = new WorkerGitStorage({
+      get: getSpy,
+    } as unknown as Artifacts);
+
+    await reconcileStaleProjects(db, liveStorage);
+    expect(getSpy).not.toHaveBeenCalled();
   });
 });

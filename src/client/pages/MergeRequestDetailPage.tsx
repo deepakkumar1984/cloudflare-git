@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
-  ChevronDown,
   CircleDot,
   Clock,
   Copy,
@@ -12,11 +11,12 @@ import {
   GitBranch,
   GitCommit,
   GitMerge,
-  GitPullRequest,
   Loader2,
   MessageSquare,
+  MoreHorizontal,
   Pencil,
   Send,
+  Terminal,
   Trash2,
   Users,
   XCircle,
@@ -31,6 +31,7 @@ import {
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { DiffBrowser } from "@/components/DiffBrowser";
+import { ErrorState } from "@/components/FeedbackState";
 import { Markdown } from "@/components/Markdown";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -43,8 +44,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, api, errorMessage, qs } from "@/lib/api";
 import { useAppName } from "@/lib/meta";
@@ -74,7 +83,7 @@ const detectionLabels: Record<MergeRequest["mergeDetection"], string | null> = {
   none: null,
   fast_forward: "Fast-forward merge",
   merge_commit: "Merge commit",
-  heuristic: "Heuristic merge detection",
+  heuristic: "Auto-detected merge",
   manual: "Marked merged manually",
 };
 
@@ -86,8 +95,8 @@ function SidebarSection({
   children: React.ReactNode;
 }) {
   return (
-    <div className="border-b border-line px-4 py-3.5 last:border-b-0">
-      <p className="mono-label mb-2">{title}</p>
+    <div className="border-b border-line px-5 py-4 last:border-b-0">
+      <p className="mono-label mb-2.5">{title}</p>
       {children}
     </div>
   );
@@ -97,7 +106,7 @@ function StateBadge({ mr }: { mr: MergeRequest }) {
   if (mr.state === "merged") {
     return (
       <Badge tone="accent">
-        <GitMerge className="size-3" />
+        <GitMerge className="size-3" strokeWidth={1.5} />
         Merged
       </Badge>
     );
@@ -105,14 +114,14 @@ function StateBadge({ mr }: { mr: MergeRequest }) {
   if (mr.state === "closed") {
     return (
       <Badge tone="red">
-        <XCircle className="size-3" />
+        <XCircle className="size-3" strokeWidth={1.5} />
         Closed
       </Badge>
     );
   }
   return (
     <Badge tone="green">
-      <CircleDot className="size-3" />
+      <CircleDot className="size-3" strokeWidth={1.5} />
       Open
     </Badge>
   );
@@ -188,6 +197,7 @@ export function MergeRequestDetailPage() {
   const [comment, setComment] = useState("");
   const [commentPreview, setCommentPreview] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [cliOpen, setCliOpen] = useState(false);
   const [editTitle, setEditTitle] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [editTarget, setEditTarget] = useState("");
@@ -200,7 +210,6 @@ export function MergeRequestDetailPage() {
     useState<MergeStrategy>("merge_commit");
   const [deleteSourceAfterMerge, setDeleteSourceAfterMerge] = useState(false);
   const [mergeConflicts, setMergeConflicts] = useState<string[]>([]);
-  const [showLocalMerge, setShowLocalMerge] = useState(false);
 
   async function refreshReview() {
     await Promise.all([
@@ -270,7 +279,6 @@ export function MergeRequestDetailPage() {
     onError: (error) => {
       const conflicts = extractConflicts(error);
       setMergeConflicts(conflicts);
-      if (conflicts.length > 0) setShowLocalMerge(true);
       toast.error(errorMessage(error));
     },
   });
@@ -401,23 +409,27 @@ export function MergeRequestDetailPage() {
 
   if (mrQuery.error || !mr) {
     return (
-      <div className="rounded-xl border border-dashed border-line px-6 py-16 text-center">
-        <GitPullRequest className="mx-auto size-7 text-faint" />
-        <p className="mt-3 text-sm font-semibold">Merge request not found</p>
-        <p className="mt-1 text-[13px] text-muted">
-          The link may be wrong, or you may not have access.
-        </p>
-        <Button asChild variant="secondary" size="sm" className="mt-4">
-          <Link to={`${base}/merge_requests`}>Back to merge requests</Link>
-        </Button>
-      </div>
+      <ErrorState
+        title="Merge request not found"
+        description="The link may be wrong, or you may not have access."
+        action={
+          <Button asChild variant="secondary">
+            <Link to={`${base}/merge_requests`}>Back to merge requests</Link>
+          </Button>
+        }
+      />
     );
   }
 
   const viewerReview = mr.reviewers.find(
     (reviewer) => reviewer.id === me.data?.user.id
   );
+  const reviewPendingFromViewer =
+    mr.state === "opened" && mr.canReview && viewerReview?.state !== "approved";
   const canWriteComment = canComment(context.project.role);
+  const hasSecondaryActions = Boolean(
+    mr.canEdit || mr.canMarkMerged || mr.canDelete
+  );
   const mergeCommands = [
     "git fetch origin",
     `git checkout ${mr.targetBranch}`,
@@ -432,46 +444,138 @@ export function MergeRequestDetailPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <Link
-          to={`${base}/merge_requests`}
-          className="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted hover:text-ink"
-        >
-          <ArrowLeft className="size-3.5" />
-          Merge requests
-        </Link>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <StateBadge mr={mr} />
-          <span className="font-mono text-[11px] text-faint">!{mr.iid}</span>
-          {mr.draft ? <Badge tone="neutral">Draft</Badge> : null}
-          {detectionLabels[mr.mergeDetection] ? (
-            <Badge tone="outline">{detectionLabels[mr.mergeDetection]}</Badge>
-          ) : null}
-          {!mr.sourceBranchExists && mr.state === "opened" ? (
-            <Badge tone="red">Source branch deleted</Badge>
-          ) : null}
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+        <div className="min-w-0">
+          <Link
+            to={`${base}/merge_requests`}
+            className="inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-muted hover:text-ink"
+          >
+            <ArrowLeft className="size-3.5" strokeWidth={1.5} />
+            Merge requests
+          </Link>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <StateBadge mr={mr} />
+            <span className="font-mono text-xs text-faint">!{mr.iid}</span>
+            {mr.draft ? <Badge tone="neutral">Draft</Badge> : null}
+            {detectionLabels[mr.mergeDetection] ? (
+              <Badge tone="outline">{detectionLabels[mr.mergeDetection]}</Badge>
+            ) : null}
+            {!mr.sourceBranchExists && mr.state === "opened" ? (
+              <Badge tone="red">Source branch deleted</Badge>
+            ) : null}
+          </div>
+          <h1 className="mt-2 text-balance text-2xl font-medium leading-snug tracking-[-0.02em] text-ink">
+            {mr.title}
+          </h1>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-muted">
+            <span className="flex items-center gap-1.5">
+              <Avatar
+                name={mr.author.name}
+                src={mr.author.image}
+                className="size-5 text-[10px]"
+              />
+              <span className="font-medium text-ink">{mr.author.name}</span>
+            </span>
+            <span>{mr.state === "merged" ? "merged" : "wants to merge"}</span>
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-0.5 font-mono text-xs text-ink">
+              <GitBranch className="size-3.5 text-faint" strokeWidth={1.5} />
+              {mr.sourceBranch}
+              <ArrowRight className="size-3.5 text-faint" strokeWidth={1.5} />
+              {mr.targetBranch}
+            </span>
+            <span>opened {relativeTime(mr.createdAt)}</span>
+          </div>
         </div>
-        <h1 className="mt-2 text-balance text-xl font-semibold leading-snug tracking-tight">
-          {mr.title}
-        </h1>
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-muted">
-          <span className="flex items-center gap-1.5">
-            <Avatar
-              name={mr.author.name}
-              src={mr.author.image}
-              className="size-5"
-            />
-            <span className="font-medium text-ink">{mr.author.name}</span>
-          </span>
-          <span>{mr.state === "merged" ? "merged" : "wants to merge"}</span>
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-line bg-canvas px-2 py-0.5 font-mono text-[11px]">
-            <GitBranch className="size-3" />
-            {mr.sourceBranch}
-            <ArrowRight className="size-3 text-faint" />
-            {mr.targetBranch}
-          </span>
-          <span>opened {relativeTime(mr.createdAt)}</span>
-        </div>
+
+        {hasSecondaryActions ? (
+          <div className="flex shrink-0 items-center gap-2">
+            {mr.canEdit ? (
+              <Button variant="secondary" onClick={openEdit}>
+                <Pencil className="size-4" strokeWidth={1.5} />
+                Edit
+              </Button>
+            ) : null}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="secondary"
+                  size="icon"
+                  aria-label="Merge request actions"
+                  title="More actions"
+                >
+                  <MoreHorizontal className="size-4" strokeWidth={1.5} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {mr.state === "opened" ? (
+                  <DropdownMenuItem onSelect={() => setCliOpen(true)}>
+                    <Terminal className="size-4" strokeWidth={1.5} />
+                    Command line instructions
+                  </DropdownMenuItem>
+                ) : null}
+                {mr.canMarkMerged ? (
+                  <DropdownMenuItem
+                    disabled={markMerged.isPending}
+                    onSelect={() => {
+                      void confirm({
+                        title: "Mark this merge request as merged?",
+                        description:
+                          "Use this if you already merged and pushed this branch from the command line.",
+                        confirmLabel: "Mark merged",
+                      }).then((accepted) => {
+                        if (accepted) markMerged.mutate();
+                      });
+                    }}
+                  >
+                    <GitMerge className="size-4" strokeWidth={1.5} />
+                    Mark as merged
+                  </DropdownMenuItem>
+                ) : null}
+                {mr.canEdit && mr.state === "opened" ? (
+                  <DropdownMenuItem
+                    disabled={setState.isPending}
+                    onSelect={() => setState.mutate("close")}
+                  >
+                    <XCircle className="size-4" strokeWidth={1.5} />
+                    Close merge request
+                  </DropdownMenuItem>
+                ) : null}
+                {mr.canEdit && mr.state === "closed" ? (
+                  <DropdownMenuItem
+                    disabled={setState.isPending}
+                    onSelect={() => setState.mutate("reopen")}
+                  >
+                    <CircleDot className="size-4" strokeWidth={1.5} />
+                    Reopen merge request
+                  </DropdownMenuItem>
+                ) : null}
+                {mr.canDelete ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      disabled={deleteMr.isPending}
+                      className="text-red data-[highlighted]:bg-red-soft"
+                      onSelect={() => {
+                        void confirm({
+                          title: `Delete merge request !${mr.iid}?`,
+                          description:
+                            "This permanently removes the merge request and its discussion. Git branches and commits are untouched.",
+                          confirmLabel: "Delete merge request",
+                          tone: "danger",
+                        }).then((accepted) => {
+                          if (accepted) deleteMr.mutate();
+                        });
+                      }}
+                    >
+                      <Trash2 className="size-4" strokeWidth={1.5} />
+                      Delete merge request
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        ) : null}
       </div>
 
       <div className="flex gap-1 border-b border-line">
@@ -487,20 +591,20 @@ export function MergeRequestDetailPage() {
             type="button"
             onClick={() => setTab(value)}
             className={cn(
-              "relative flex h-10 items-center gap-1.5 px-3 text-[12px] font-medium text-muted transition-colors hover:text-ink",
+              "relative flex h-11 items-center gap-2 px-3.5 text-sm font-medium text-muted transition-colors hover:text-ink",
               tab === value &&
                 "text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-accent"
             )}
           >
-            <Icon className="size-3.5" />
+            <Icon className="size-4" strokeWidth={1.5} />
             {label}
             {value === "commits" && commitsQuery.data ? (
-              <span className="font-mono text-[10px] text-faint">
+              <span className="font-mono text-xs tabular-nums text-faint">
                 {commitsQuery.data.commits.length}
               </span>
             ) : null}
             {value === "changes" && diffQuery.data ? (
-              <span className="font-mono text-[10px] text-faint">
+              <span className="font-mono text-xs tabular-nums text-faint">
                 {diffQuery.data.files.length}
               </span>
             ) : null}
@@ -508,19 +612,19 @@ export function MergeRequestDetailPage() {
         ))}
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.55fr)]">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.55fr)_minmax(310px,0.65fr)]">
         <div className="min-w-0 space-y-5">
           {tab === "overview" ? (
             <>
               <div className="rounded-xl border border-line bg-surface shadow-card">
-                <div className="border-b border-line px-5 py-3">
+                <div className="border-b border-line px-6 py-3">
                   <p className="mono-label">Description</p>
                 </div>
-                <div className="px-5 py-5">
+                <div className="px-6 py-5">
                   {mr.description ? (
                     <Markdown>{mr.description}</Markdown>
                   ) : (
-                    <p className="text-[13px] text-faint">
+                    <p className="text-sm text-faint">
                       No description provided.
                     </p>
                   )}
@@ -529,11 +633,11 @@ export function MergeRequestDetailPage() {
 
               {mr.state === "opened" ? (
                 <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
-                    <div className="flex items-center gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
+                    <div className="flex items-center gap-3">
                       <span
                         className={cn(
-                          "flex size-8 shrink-0 items-center justify-center rounded-full border",
+                          "flex size-9 shrink-0 items-center justify-center rounded-xl border",
                           mr.draft
                             ? "border-line bg-canvas text-muted"
                             : mergeConflicts.length > 0
@@ -542,20 +646,20 @@ export function MergeRequestDetailPage() {
                         )}
                       >
                         {mergeConflicts.length > 0 ? (
-                          <AlertTriangle className="size-4" />
+                          <AlertTriangle className="size-4" strokeWidth={1.5} />
                         ) : (
-                          <GitMerge className="size-4" />
+                          <GitMerge className="size-4" strokeWidth={1.5} />
                         )}
                       </span>
                       <div>
-                        <p className="text-[13px] font-semibold text-ink">
+                        <p className="text-sm font-medium text-ink">
                           {mr.draft
                             ? "Draft merge request"
                             : mergeConflicts.length > 0
                               ? "Merge conflicts detected"
-                              : `Merge ${mr.sourceBranch} into ${mr.targetBranch}`}
+                              : `Ready to merge into ${mr.targetBranch}`}
                         </p>
-                        <p className="text-[11px] text-muted">
+                        <p className="mt-0.5 text-xs text-muted">
                           {mr.draft
                             ? "Mark as ready for review before merging."
                             : diffQuery.data
@@ -565,25 +669,34 @@ export function MergeRequestDetailPage() {
                       </div>
                     </div>
 
-                    {diffQuery.data && diffQuery.data.files.length > 0 ? (
+                    <div className="flex items-center gap-1.5">
+                      {diffQuery.data && diffQuery.data.files.length > 0 ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => setTab("changes")}
+                        >
+                          <FileDiff className="size-4" strokeWidth={1.5} />
+                          View changes
+                        </Button>
+                      ) : null}
                       <Button
                         type="button"
                         variant="ghost"
-                        size="sm"
-                        onClick={() => setTab("changes")}
+                        onClick={() => setCliOpen(true)}
                       >
-                        <FileDiff className="size-3.5" />
-                        View changeset
+                        <Terminal className="size-4" strokeWidth={1.5} />
+                        CLI
                       </Button>
-                    ) : null}
+                    </div>
                   </div>
 
                   {mergeConflicts.length > 0 ? (
-                    <div className="border-b border-line bg-red-soft/60 px-5 py-3">
+                    <div className="border-b border-line bg-red-soft/60 px-6 py-3.5">
                       <p className="text-xs font-medium text-red">
                         Resolve conflicts in these files locally and push:
                       </p>
-                      <ul className="mt-1.5 space-y-1 font-mono text-[11px] text-red">
+                      <ul className="mt-1.5 space-y-1 font-mono text-xs text-red">
                         {mergeConflicts.map((filePath) => (
                           <li key={filePath}>{filePath}</li>
                         ))}
@@ -591,20 +704,22 @@ export function MergeRequestDetailPage() {
                     </div>
                   ) : null}
 
-                  <div className="space-y-3 px-5 py-4">
+                  <div className="space-y-3 px-6 py-4">
                     {mr.draft ? (
                       mr.canEdit ? (
                         <Button
                           type="button"
                           variant="secondary"
-                          size="sm"
                           disabled={markReady.isPending}
                           onClick={() => markReady.mutate()}
                         >
                           {markReady.isPending ? (
-                            <Loader2 className="size-3.5 animate-spin" />
+                            <Loader2 className="size-4 animate-spin" />
                           ) : (
-                            <CheckCircle2 className="size-3.5" />
+                            <CheckCircle2
+                              className="size-4"
+                              strokeWidth={1.5}
+                            />
                           )}
                           Mark as ready
                         </Button>
@@ -619,20 +734,22 @@ export function MergeRequestDetailPage() {
                         <div className="flex flex-wrap items-center gap-2.5">
                           <Button
                             type="button"
-                            variant="primary"
+                            variant={
+                              reviewPendingFromViewer ? "secondary" : "primary"
+                            }
                             disabled={mergeNow.isPending}
                             onClick={() => mergeNow.mutate()}
                           >
                             {mergeNow.isPending ? (
                               <Loader2 className="size-4 animate-spin" />
                             ) : (
-                              <GitMerge className="size-4" />
+                              <GitMerge className="size-4" strokeWidth={1.5} />
                             )}
                             {mergeStrategy === "fast_forward"
                               ? "Fast-forward merge"
-                              : "Merge pull request"}
+                              : "Merge changes"}
                           </Button>
-                          <select
+                          <Select
                             value={mergeStrategy}
                             onChange={(event) =>
                               setMergeStrategy(
@@ -640,7 +757,8 @@ export function MergeRequestDetailPage() {
                               )
                             }
                             aria-label="Merge strategy"
-                            className="h-9 rounded-lg border border-line bg-surface px-3 text-xs text-ink"
+                            wrapperClassName="w-52"
+                            className="text-xs"
                           >
                             <option value="merge_commit">
                               Create a merge commit
@@ -648,20 +766,20 @@ export function MergeRequestDetailPage() {
                             <option value="fast_forward">
                               Fast-forward merge
                             </option>
-                          </select>
+                          </Select>
                         </div>
                         {mr.canDeleteSourceBranch ? (
-                          <label className="flex cursor-pointer items-center gap-2 text-xs text-muted">
+                          <label className="flex min-h-9 cursor-pointer items-center gap-2.5 text-xs text-muted">
                             <input
                               type="checkbox"
                               checked={deleteSourceAfterMerge}
                               onChange={(event) =>
                                 setDeleteSourceAfterMerge(event.target.checked)
                               }
-                              className="accent-[var(--accent)]"
+                              className="size-4 accent-[var(--accent)]"
                             />
                             Delete source branch{" "}
-                            <code className="font-mono text-[11px] text-ink">
+                            <code className="font-mono text-ink">
                               {mr.sourceBranch}
                             </code>{" "}
                             after merge
@@ -670,63 +788,19 @@ export function MergeRequestDetailPage() {
                       </div>
                     ) : (
                       <p className="text-xs text-muted">
-                        Maintainer access is required to merge this pull request
-                        from the web UI.
+                        Maintainer access is required to merge from the browser.
                       </p>
                     )}
-
-                    <div className="border-t border-line pt-3">
-                      <button
-                        type="button"
-                        onClick={() => setShowLocalMerge((open) => !open)}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink"
-                      >
-                        <ChevronDown
-                          className={cn(
-                            "size-3.5 transition-transform",
-                            showLocalMerge && "rotate-180"
-                          )}
-                        />
-                        Command line instructions
-                      </button>
-                      {showLocalMerge ? (
-                        <div className="mt-2.5 space-y-2">
-                          <div className="relative">
-                            <pre className="overflow-x-auto rounded-lg border border-line bg-canvas px-3 py-2.5 pr-10 font-mono text-[11px] leading-5 text-muted">
-                              {mergeCommands}
-                            </pre>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label="Copy merge commands"
-                              className="absolute right-1.5 top-1.5"
-                              onClick={() => {
-                                void copyText(mergeCommands).then(() =>
-                                  toast.success("Commands copied")
-                                );
-                              }}
-                            >
-                              <Copy className="size-3.5" />
-                            </Button>
-                          </div>
-                          <p className="text-[11px] leading-5 text-faint">
-                            Pushing the merged target branch automatically marks
-                            this request as merged in {appName}.
-                          </p>
-                        </div>
-                      ) : null}
-                    </div>
                   </div>
                 </div>
               ) : mr.state === "merged" ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/25 bg-accent-soft/50 px-5 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/25 bg-accent-soft/50 px-6 py-4">
                   <div className="flex items-start gap-3">
-                    <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full border border-accent/30 bg-surface text-accent">
-                      <GitMerge className="size-4" />
+                    <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl border border-accent/30 bg-surface text-accent">
+                      <GitMerge className="size-4" strokeWidth={1.5} />
                     </span>
                     <div>
-                      <p className="text-[13px] font-semibold text-ink">
+                      <p className="text-sm font-medium text-ink">
                         Merged into{" "}
                         <code className="font-mono">{mr.targetBranch}</code>
                       </p>
@@ -752,17 +826,15 @@ export function MergeRequestDetailPage() {
                     <Button
                       type="button"
                       variant="secondary"
-                      size="sm"
                       onClick={() => setTab("changes")}
                     >
-                      <FileDiff className="size-3.5" />
-                      View changeset
+                      <FileDiff className="size-4" strokeWidth={1.5} />
+                      View changes
                     </Button>
                     {mr.canDeleteSourceBranch ? (
                       <Button
                         type="button"
                         variant="secondary"
-                        size="sm"
                         disabled={deleteSourceBranch.isPending}
                         onClick={() => {
                           void confirm({
@@ -779,9 +851,9 @@ export function MergeRequestDetailPage() {
                         }}
                       >
                         {deleteSourceBranch.isPending ? (
-                          <Loader2 className="size-3.5 animate-spin" />
+                          <Loader2 className="size-4 animate-spin" />
                         ) : (
-                          <Trash2 className="size-3.5" />
+                          <Trash2 className="size-4" strokeWidth={1.5} />
                         )}
                         Delete branch
                       </Button>
@@ -790,84 +862,85 @@ export function MergeRequestDetailPage() {
                 </div>
               ) : null}
 
-              <section>
-                <div className="mb-3 flex items-center gap-2">
-                  <MessageSquare className="size-4 text-muted" />
-                  <h2 className="text-sm font-semibold">Discussion</h2>
-                  <span className="font-mono text-[10px] text-faint">
+              <section className="space-y-4">
+                <div className="flex items-center gap-2">
+                  <MessageSquare
+                    className="size-4 text-muted"
+                    strokeWidth={1.5}
+                  />
+                  <h2 className="text-[15px] font-medium text-ink">
+                    Discussion
+                  </h2>
+                  <span className="font-mono text-xs tabular-nums text-faint">
                     {notesQuery.data?.notes.length ?? 0}
                   </span>
                 </div>
 
-                <div className="space-y-4">
-                  {(notesQuery.data?.notes ?? []).map((note) => (
-                    <div
-                      key={note.id}
-                      className={cn(
-                        "rounded-xl border shadow-card",
-                        note.system
-                          ? "border-line bg-canvas/50"
-                          : "border-line bg-surface"
-                      )}
-                    >
-                      <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
-                        {note.author ? (
-                          <Avatar
-                            name={note.author.name}
-                            src={note.author.image}
-                            className="size-6"
-                          />
-                        ) : (
-                          <span className="flex size-6 items-center justify-center rounded-full bg-canvas text-[10px] text-faint">
-                            S
-                          </span>
+                {(notesQuery.data?.notes.length ?? 0) > 0 ? (
+                  <div className="space-y-3">
+                    {(notesQuery.data?.notes ?? []).map((note) => (
+                      <div
+                        key={note.id}
+                        className={cn(
+                          "rounded-xl border shadow-card",
+                          note.system
+                            ? "border-line bg-canvas/60"
+                            : "border-line bg-surface"
                         )}
-                        <span className="text-[12px] font-medium">
-                          {note.author?.name || "System"}
-                        </span>
-                        <span className="text-[10px] text-faint">
-                          {relativeTime(note.createdAt)}
-                        </span>
-                        {!note.system && note.author ? (
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className="ml-auto"
-                            aria-label="Delete comment"
-                            disabled={
-                              !canDeleteNote(
-                                context.project.role,
-                                me.data?.user.id === note.author.id
-                              )
-                            }
-                            onClick={() => {
-                              void confirm({
-                                title: "Delete this comment?",
-                                description:
-                                  "The comment is removed from the merge request.",
-                                confirmLabel: "Delete comment",
-                                tone: "danger",
-                              }).then((accepted) => {
-                                if (accepted) deleteNote.mutate(note.id);
-                              });
-                            }}
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        ) : null}
+                      >
+                        <div className="flex items-center gap-2.5 border-b border-line px-5 py-2.5">
+                          {note.author ? (
+                            <Avatar
+                              name={note.author.name}
+                              src={note.author.image}
+                              className="size-7"
+                            />
+                          ) : (
+                            <span className="flex size-7 items-center justify-center rounded-full bg-canvas text-xs text-faint">
+                              S
+                            </span>
+                          )}
+                          <span className="text-[13px] font-medium text-ink">
+                            {note.author?.name || "System"}
+                          </span>
+                          <span className="text-xs text-faint">
+                            {relativeTime(note.createdAt)}
+                          </span>
+                          {!note.system && note.author ? (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="ml-auto"
+                              aria-label="Delete comment"
+                              disabled={
+                                !canDeleteNote(
+                                  context.project.role,
+                                  me.data?.user.id === note.author.id
+                                )
+                              }
+                              onClick={() => {
+                                void confirm({
+                                  title: "Delete this comment?",
+                                  description:
+                                    "The comment is removed from the merge request.",
+                                  confirmLabel: "Delete comment",
+                                  tone: "danger",
+                                }).then((accepted) => {
+                                  if (accepted) deleteNote.mutate(note.id);
+                                });
+                              }}
+                            >
+                              <Trash2 className="size-4" strokeWidth={1.5} />
+                            </Button>
+                          ) : null}
+                        </div>
+                        <div className="px-5 py-4">
+                          <Markdown>{note.body}</Markdown>
+                        </div>
                       </div>
-                      <div className="px-4 py-3">
-                        <Markdown>{note.body}</Markdown>
-                      </div>
-                    </div>
-                  ))}
-                  {!notesQuery.isLoading &&
-                  (notesQuery.data?.notes.length ?? 0) === 0 ? (
-                    <p className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-[12px] text-muted">
-                      No comments yet.
-                    </p>
-                  ) : null}
-                </div>
+                    ))}
+                  </div>
+                ) : null}
 
                 {canWriteComment ? (
                   <form
@@ -875,19 +948,19 @@ export function MergeRequestDetailPage() {
                       event.preventDefault();
                       if (comment.trim()) addComment.mutate();
                     }}
-                    className="mt-4 overflow-hidden rounded-xl border border-line bg-surface shadow-card"
+                    className="overflow-hidden rounded-xl border border-line bg-surface shadow-card"
                   >
-                    <div className="flex items-center justify-between border-b border-line px-4 py-2">
-                      <span className="mono-label">Review discussion</span>
-                      <div className="flex rounded-md border border-line bg-canvas p-0.5">
+                    <div className="flex items-center justify-between border-b border-line px-5 py-2.5">
+                      <span className="mono-label">Add a comment</span>
+                      <div className="flex rounded-lg border border-line bg-elevated p-0.5">
                         <button
                           type="button"
                           onClick={() => setCommentPreview(false)}
                           className={cn(
-                            "rounded px-2 py-1 text-[11px]",
+                            "min-h-8 rounded-md px-3 text-xs font-medium",
                             !commentPreview
-                              ? "bg-surface text-ink shadow-sm"
-                              : "text-muted"
+                              ? "bg-surface text-ink shadow-card"
+                              : "text-muted hover:text-ink"
                           )}
                         >
                           Write
@@ -896,10 +969,10 @@ export function MergeRequestDetailPage() {
                           type="button"
                           onClick={() => setCommentPreview(true)}
                           className={cn(
-                            "rounded px-2 py-1 text-[11px]",
+                            "min-h-8 rounded-md px-3 text-xs font-medium",
                             commentPreview
-                              ? "bg-surface text-ink shadow-sm"
-                              : "text-muted"
+                              ? "bg-surface text-ink shadow-card"
+                              : "text-muted hover:text-ink"
                           )}
                         >
                           Preview
@@ -907,11 +980,11 @@ export function MergeRequestDetailPage() {
                       </div>
                     </div>
                     {commentPreview ? (
-                      <div className="min-h-28 px-4 py-3">
+                      <div className="min-h-24 px-5 py-4">
                         {comment ? (
                           <Markdown>{comment}</Markdown>
                         ) : (
-                          <p className="text-[13px] text-faint">
+                          <p className="text-sm text-faint">
                             Nothing to preview.
                           </p>
                         )}
@@ -920,26 +993,25 @@ export function MergeRequestDetailPage() {
                       <Textarea
                         value={comment}
                         onChange={(event) => setComment(event.target.value)}
-                        rows={4}
+                        rows={3}
                         maxLength={100_000}
                         placeholder="Discuss the change. Markdown is supported."
-                        className="min-h-28 rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0"
+                        className="min-h-24 rounded-none border-0 bg-transparent px-5 py-3 focus-visible:ring-0"
                       />
                     )}
-                    <div className="flex items-center justify-between border-t border-line bg-canvas/40 px-4 py-2">
-                      <span className="text-[10px] text-faint">
-                        Markdown · task lists supported
+                    <div className="flex items-center justify-between border-t border-line bg-canvas/40 px-5 py-2.5">
+                      <span className="text-xs text-faint">
+                        Markdown & task lists supported
                       </span>
                       <Button
                         type="submit"
-                        variant="primary"
-                        size="sm"
+                        variant="secondary"
                         disabled={addComment.isPending || !comment.trim()}
                       >
                         {addComment.isPending ? (
-                          <Loader2 className="size-3.5 animate-spin" />
+                          <Loader2 className="size-4 animate-spin" />
                         ) : (
-                          <Send className="size-3.5" />
+                          <Send className="size-4" strokeWidth={1.5} />
                         )}
                         Comment
                       </Button>
@@ -959,15 +1031,20 @@ export function MergeRequestDetailPage() {
                   ))}
                 </div>
               ) : commitsQuery.error ? (
-                <p className="px-5 py-16 text-center text-[13px] text-muted">
+                <p className="px-6 py-16 text-center text-sm text-muted">
                   Could not load commits.
                 </p>
               ) : (commitsQuery.data?.commits.length ?? 0) === 0 ? (
-                <div className="px-5 py-16 text-center">
-                  <GitCommit className="mx-auto size-6 text-faint" />
-                  <p className="mt-3 text-sm font-medium">No commits ahead</p>
+                <div className="px-6 py-16 text-center">
+                  <GitCommit
+                    className="mx-auto size-5 text-faint"
+                    strokeWidth={1.5}
+                  />
+                  <p className="mt-3 text-sm font-medium text-ink">
+                    No commits ahead
+                  </p>
                   <p className="mt-1 text-[13px] text-muted">
-                    Push the source branch to make commits available here.
+                    Push the source branch to see commits here.
                   </p>
                 </div>
               ) : (
@@ -975,24 +1052,27 @@ export function MergeRequestDetailPage() {
                   {commitsQuery.data?.commits.map((commit) => (
                     <div
                       key={commit.hash}
-                      className="flex items-start gap-3 px-4 py-3.5"
+                      className="flex items-center gap-3.5 px-5 py-3.5"
                     >
-                      <GitCommit className="mt-0.5 size-4 shrink-0 text-faint" />
+                      <GitCommit
+                        className="size-4 shrink-0 text-faint"
+                        strokeWidth={1.5}
+                      />
                       <div className="min-w-0 flex-1">
                         <Link
                           to={`${base}/repository/commits/${commit.hash}`}
-                          className="line-clamp-2 text-[13px] font-medium text-ink hover:text-accent"
+                          className="line-clamp-1 text-sm font-medium text-ink hover:text-accent"
                         >
                           {commit.message.split("\n")[0]}
                         </Link>
-                        <p className="mt-0.5 text-[11px] text-faint">
+                        <p className="mt-0.5 text-xs text-faint">
                           {commit.author.name} ·{" "}
                           {relativeTime(commit.committedAt)}
                         </p>
                       </div>
                       <Link
                         to={`${base}/repository/commits/${commit.hash}`}
-                        className="shrink-0 rounded-md border border-line px-2 py-1 font-mono text-[10px] text-muted hover:text-ink"
+                        className="inline-flex min-h-9 shrink-0 items-center rounded-md border border-line bg-canvas px-2.5 font-mono text-xs text-muted hover:text-ink"
                       >
                         {commit.hash.slice(0, 8)}
                       </Link>
@@ -1040,186 +1120,71 @@ export function MergeRequestDetailPage() {
           ) : null}
         </div>
 
-        <aside className="h-fit space-y-4 xl:sticky xl:top-6">
+        <aside className="h-fit space-y-4 xl:sticky xl:top-28">
           <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
-            {mr.state === "opened" ? (
-              <div className="space-y-3 border-b border-line p-3">
-                {mr.canReview ? (
-                  <>
-                    <div className="flex gap-2">
-                      <Button
-                        variant={
-                          viewerReview?.state === "approved"
-                            ? "secondary"
-                            : "primary"
-                        }
-                        size="sm"
-                        className="flex-1"
-                        disabled={review.isPending}
-                        onClick={() => review.mutate("approved")}
-                      >
-                        {review.isPending ? (
-                          <Loader2 className="size-3.5 animate-spin" />
-                        ) : (
-                          <CheckCircle2 className="size-3.5" />
-                        )}
-                        {viewerReview?.state === "approved"
-                          ? "Approved"
-                          : "Approve"}
-                      </Button>
-                      <Button
-                        variant={
-                          viewerReview?.state === "changes_requested"
-                            ? "danger"
-                            : "secondary"
-                        }
-                        size="sm"
-                        className="flex-1"
-                        disabled={review.isPending}
-                        onClick={() => review.mutate("changes_requested")}
-                      >
-                        <XCircle className="size-3.5" />
-                        Request changes
-                      </Button>
-                    </div>
-                    <p className="text-[10px] text-faint">
-                      Your review:{" "}
-                      <span className="font-medium text-muted">
-                        {viewerReview
-                          ? reviewerLabel(viewerReview.state)
-                          : "not submitted"}
-                      </span>
-                    </p>
-                  </>
-                ) : (
-                  <p className="text-[11px] leading-5 text-muted">
-                    {mr.author.id === me.data?.user.id
-                      ? "You cannot review your own merge request."
-                      : "Developer access is required to review."}
-                  </p>
-                )}
-              </div>
-            ) : null}
-
-            <div className="flex flex-wrap gap-2 border-b border-line p-3">
-              {mr.canEdit ? (
-                <>
-                  {mr.state === "opened" ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="flex-1"
-                      disabled={setState.isPending}
-                      onClick={() => setState.mutate("close")}
-                    >
-                      <XCircle className="size-3.5" />
-                      Close
-                    </Button>
-                  ) : mr.state === "closed" ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="flex-1"
-                      disabled={setState.isPending}
-                      onClick={() => setState.mutate("reopen")}
-                    >
-                      <CircleDot className="size-3.5" />
-                      Reopen
-                    </Button>
-                  ) : null}
+            {mr.state === "opened" && mr.canReview ? (
+              <div className="space-y-3 border-b border-line p-4">
+                <div className="flex gap-2">
                   <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={openEdit}
-                    aria-label="Edit merge request"
+                    variant={
+                      viewerReview?.state === "approved"
+                        ? "secondary"
+                        : "primary"
+                    }
+                    className="flex-1"
+                    disabled={review.isPending}
+                    onClick={() => review.mutate("approved")}
                   >
-                    <Pencil className="size-3.5" />
+                    {review.isPending ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="size-4" strokeWidth={1.5} />
+                    )}
+                    {viewerReview?.state === "approved"
+                      ? "Approved"
+                      : "Approve"}
                   </Button>
-                </>
-              ) : null}
-              {mr.canMarkMerged ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="flex-1"
-                  disabled={markMerged.isPending}
-                  onClick={() => {
-                    void confirm({
-                      title: "Mark this merge request as merged?",
-                      description:
-                        "Use this if you already merged and pushed this branch outside the web UI.",
-                      confirmLabel: "Mark merged",
-                    }).then((accepted) => {
-                      if (accepted) markMerged.mutate();
-                    });
-                  }}
-                >
-                  {markMerged.isPending ? (
-                    <Loader2 className="size-3.5 animate-spin" />
-                  ) : (
-                    <GitMerge className="size-3.5" />
-                  )}
-                  Mark merged
-                </Button>
-              ) : null}
-              {mr.canDelete ? (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Delete merge request"
-                  className="text-muted hover:text-red"
-                  disabled={deleteMr.isPending}
-                  onClick={() => {
-                    void confirm({
-                      title: `Delete merge request !${mr.iid}?`,
-                      description:
-                        "This permanently deletes the merge request and its discussion. Git branches and commits are not affected.",
-                      confirmLabel: "Delete merge request",
-                      tone: "danger",
-                    }).then((accepted) => {
-                      if (accepted) deleteMr.mutate();
-                    });
-                  }}
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
-              ) : null}
-            </div>
-
-            {mr.state === "merged" ? (
-              <div className="border-b border-line p-4">
-                <div className="flex items-center gap-2 text-[12px]">
-                  <GitMerge className="size-3.5 text-accent" />
-                  <span className="font-medium">Merged</span>
-                </div>
-                <p className="mt-1 text-[11px] text-muted">
-                  {detectionLabels[mr.mergeDetection] ?? "Merge detected"} ·{" "}
-                  {relativeTime(mr.mergedAt)}
-                </p>
-                {mr.mergeCommitSha ? (
-                  <Link
-                    to={`${base}/repository/commits/${mr.mergeCommitSha}`}
-                    className="mt-2 inline-block rounded-md border border-line px-2 py-1 font-mono text-[10px] text-muted hover:text-ink"
+                  <Button
+                    variant={
+                      viewerReview?.state === "changes_requested"
+                        ? "danger"
+                        : "secondary"
+                    }
+                    className="flex-1"
+                    disabled={review.isPending}
+                    onClick={() => review.mutate("changes_requested")}
                   >
-                    {mr.mergeCommitSha.slice(0, 10)}
-                  </Link>
-                ) : null}
+                    <XCircle className="size-4" strokeWidth={1.5} />
+                    Request changes
+                  </Button>
+                </div>
+                <p className="text-xs text-faint">
+                  Your review:{" "}
+                  <span className="font-medium text-muted">
+                    {viewerReview
+                      ? reviewerLabel(viewerReview.state)
+                      : "Not submitted"}
+                  </span>
+                </p>
               </div>
             ) : null}
 
             <SidebarSection title="Reviewers">
               {mr.reviewers.length === 0 ? (
-                <p className="text-[11px] text-faint">No reviewers requested</p>
+                <p className="text-xs text-faint">No reviewers requested</p>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {mr.reviewers.map((reviewer) => (
-                    <div key={reviewer.id} className="flex items-center gap-2">
+                    <div
+                      key={reviewer.id}
+                      className="flex items-center gap-2.5"
+                    >
                       <Avatar
                         name={reviewer.name}
                         src={reviewer.image}
                         className="size-6"
                       />
-                      <span className="min-w-0 flex-1 truncate text-[12px]">
+                      <span className="min-w-0 flex-1 truncate text-[13px] text-ink">
                         {reviewer.name}
                       </span>
                       <Badge tone={reviewerTone(reviewer.state)}>
@@ -1229,8 +1194,11 @@ export function MergeRequestDetailPage() {
                   ))}
                 </div>
               )}
-              <div className="mt-2 flex items-center gap-1.5 text-[10px] text-faint">
-                <CheckCircle2 className="size-3 text-green" />
+              <div className="mt-3 flex items-center gap-1.5 text-xs text-faint">
+                <CheckCircle2
+                  className="size-3.5 text-green"
+                  strokeWidth={1.5}
+                />
                 {mr.approvalCount} approval{mr.approvalCount === 1 ? "" : "s"}{" "}
                 on current head
               </div>
@@ -1238,17 +1206,17 @@ export function MergeRequestDetailPage() {
 
             <SidebarSection title="Assignees">
               {mr.assignees.length === 0 ? (
-                <p className="text-[11px] text-faint">Unassigned</p>
+                <p className="text-xs text-faint">Unassigned</p>
               ) : (
                 <div className="space-y-2">
                   {mr.assignees.map((person) => (
-                    <div key={person.id} className="flex items-center gap-2">
+                    <div key={person.id} className="flex items-center gap-2.5">
                       <Avatar
                         name={person.name}
                         src={person.image}
                         className="size-6"
                       />
-                      <span className="truncate text-[12px]">
+                      <span className="truncate text-[13px] text-ink">
                         {person.name}
                       </span>
                     </div>
@@ -1259,32 +1227,36 @@ export function MergeRequestDetailPage() {
 
             <SidebarSection title="Milestone">
               {mr.milestone ? (
-                <div className="flex items-center gap-2 text-[12px]">
-                  <Clock className="size-3.5 text-muted" />
+                <div className="flex items-center gap-2 text-[13px] text-ink">
+                  <Clock className="size-4 text-muted" strokeWidth={1.5} />
                   {mr.milestone.title}
                 </div>
               ) : (
-                <p className="text-[11px] text-faint">No milestone</p>
+                <p className="text-xs text-faint">No milestone</p>
               )}
             </SidebarSection>
 
             <SidebarSection title="Details">
-              <dl className="space-y-2 text-[11px]">
+              <dl className="space-y-2 text-xs">
                 <div className="flex justify-between gap-2">
                   <dt className="text-faint">Source</dt>
-                  <dd className="truncate font-mono">{mr.sourceBranch}</dd>
+                  <dd className="truncate font-mono text-ink">
+                    {mr.sourceBranch}
+                  </dd>
                 </div>
                 <div className="flex justify-between gap-2">
                   <dt className="text-faint">Target</dt>
-                  <dd className="truncate font-mono">{mr.targetBranch}</dd>
+                  <dd className="truncate font-mono text-ink">
+                    {mr.targetBranch}
+                  </dd>
                 </div>
                 <div className="flex justify-between gap-2">
                   <dt className="text-faint">Created</dt>
-                  <dd>{dateTime(mr.createdAt)}</dd>
+                  <dd className="text-ink">{dateTime(mr.createdAt)}</dd>
                 </div>
                 <div className="flex justify-between gap-2">
                   <dt className="text-faint">Updated</dt>
-                  <dd>{relativeTime(mr.updatedAt)}</dd>
+                  <dd className="text-ink">{relativeTime(mr.updatedAt)}</dd>
                 </div>
                 {mr.headSha ? (
                   <div className="flex justify-between gap-2">
@@ -1292,7 +1264,7 @@ export function MergeRequestDetailPage() {
                     <dd className="font-mono">
                       <Link
                         to={`${base}/repository/commits/${mr.headSha}`}
-                        className="hover:text-accent hover:underline"
+                        className="text-accent hover:underline"
                       >
                         {mr.headSha.slice(0, 8)}
                       </Link>
@@ -1305,7 +1277,7 @@ export function MergeRequestDetailPage() {
                     <dd className="font-mono">
                       <Link
                         to={`${base}/repository/commits/${mr.baseSha}`}
-                        className="hover:text-accent hover:underline"
+                        className="text-accent hover:underline"
                       >
                         {mr.baseSha.slice(0, 8)}
                       </Link>
@@ -1317,6 +1289,40 @@ export function MergeRequestDetailPage() {
           </div>
         </aside>
       </div>
+
+      <Dialog open={cliOpen} onOpenChange={setCliOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Merge from the command line</DialogTitle>
+            <DialogDescription>
+              Pushing the merged target branch automatically updates this merge
+              request in {appName}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="relative">
+            <pre className="overflow-x-auto rounded-xl border border-line bg-[#161619] p-4 pr-14 font-mono text-xs leading-6 text-[#ededef]">
+              {mergeCommands}
+            </pre>
+            <button
+              type="button"
+              aria-label="Copy merge commands"
+              className="absolute right-2 top-2 flex size-10 items-center justify-center rounded-lg text-[#a1a1aa] transition-colors hover:bg-white/10 hover:text-white"
+              onClick={() => {
+                void copyText(mergeCommands).then(() =>
+                  toast.success("Commands copied")
+                );
+              }}
+            >
+              <Copy className="size-4" strokeWidth={1.5} />
+            </button>
+          </div>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setCliOpen(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent className="max-w-2xl">
@@ -1348,32 +1354,31 @@ export function MergeRequestDetailPage() {
                 id="mr-edit-description"
                 value={editDescription}
                 onChange={(event) => setEditDescription(event.target.value)}
-                rows={7}
+                rows={5}
               />
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="mr-edit-target">Target branch</Label>
-                <select
+                <Select
                   id="mr-edit-target"
                   value={editTarget}
                   onChange={(event) => setEditTarget(event.target.value)}
-                  className="h-9 w-full rounded-md border border-line bg-surface px-3 font-mono text-[12px]"
+                  className="font-mono text-xs"
                 >
                   {(repository.data?.branches ?? []).map((branch) => (
                     <option key={branch.name} value={branch.name}>
                       {branch.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="mr-edit-milestone">Milestone</Label>
-                <select
+                <Select
                   id="mr-edit-milestone"
                   value={editMilestone}
                   onChange={(event) => setEditMilestone(event.target.value)}
-                  className="h-9 w-full rounded-md border border-line bg-surface px-3 text-sm"
                 >
                   <option value="">None</option>
                   {(milestones.data?.milestones ?? []).map((milestone) => (
@@ -1381,16 +1386,16 @@ export function MergeRequestDetailPage() {
                       {milestone.title}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
 
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-muted">
+            <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm text-muted">
               <input
                 type="checkbox"
                 checked={editDraft}
                 onChange={(event) => setEditDraft(event.target.checked)}
-                className="accent-[var(--accent)]"
+                className="size-4 accent-[var(--accent)]"
               />
               Mark as draft
             </label>
@@ -1398,10 +1403,10 @@ export function MergeRequestDetailPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <div className="flex items-center gap-1.5">
-                  <Users className="size-3.5 text-muted" />
+                  <Users className="size-4 text-muted" strokeWidth={1.5} />
                   <Label>Reviewers</Label>
                 </div>
-                <div className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-line p-2">
+                <div className="max-h-36 space-y-1 overflow-y-auto rounded-xl border border-line p-2">
                   {(members.data?.members ?? [])
                     .filter((member) => member.user.id !== mr.author.id)
                     .map((member) => {
@@ -1409,7 +1414,7 @@ export function MergeRequestDetailPage() {
                       return (
                         <label
                           key={member.user.id}
-                          className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[12px] hover:bg-canvas"
+                          className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm hover:bg-canvas"
                         >
                           <input
                             type="checkbox"
@@ -1423,7 +1428,7 @@ export function MergeRequestDetailPage() {
                                   : [...current, member.user.id]
                               )
                             }
-                            className="accent-[var(--accent)]"
+                            className="size-4 accent-[var(--accent)]"
                           />
                           <Avatar
                             name={member.user.name}
@@ -1438,13 +1443,13 @@ export function MergeRequestDetailPage() {
               </div>
               <div className="space-y-2">
                 <Label>Assignees</Label>
-                <div className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-line p-2">
+                <div className="max-h-36 space-y-1 overflow-y-auto rounded-xl border border-line p-2">
                   {(members.data?.members ?? []).map((member) => {
                     const selected = editAssignees.includes(member.user.id);
                     return (
                       <label
                         key={member.user.id}
-                        className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[12px] hover:bg-canvas"
+                        className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm hover:bg-canvas"
                       >
                         <input
                           type="checkbox"
@@ -1456,7 +1461,7 @@ export function MergeRequestDetailPage() {
                                 : [...current, member.user.id]
                             )
                           }
-                          className="accent-[var(--accent)]"
+                          className="size-4 accent-[var(--accent)]"
                         />
                         <Avatar
                           name={member.user.name}

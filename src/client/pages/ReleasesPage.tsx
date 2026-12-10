@@ -5,7 +5,9 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
+import { ErrorState, ListSkeleton } from "@/components/FeedbackState";
 import { Markdown } from "@/components/Markdown";
+import { PageHeader } from "@/components/PageHeader";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { api, errorMessage } from "@/lib/api";
 import { useReleases, useRepositoryTags } from "@/lib/queries";
@@ -115,23 +118,21 @@ export function ReleasesPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-baseline gap-2.5">
-          <h1 className="text-lg font-medium text-ink">Releases</h1>
-          <span className="font-mono text-xs tabular-nums text-faint">
-            {releaseList.length} total
-          </span>
-        </div>
-        {canManage ? (
-          <Button variant="primary" size="sm" onClick={() => openCreate()}>
-            <Plus className="size-4" strokeWidth={1.5} />
-            New release
-          </Button>
-        ) : null}
-      </header>
+    <div className="space-y-5">
+      <PageHeader
+        title="Releases"
+        meta={`${releaseList.length} published`}
+        actions={
+          canManage ? (
+            <Button variant="primary" onClick={() => openCreate()}>
+              <Plus className="size-4" strokeWidth={1.5} />
+              New release
+            </Button>
+          ) : null
+        }
+      />
 
-      <div className="inline-flex rounded-lg border border-line bg-elevated p-0.5">
+      <div className="inline-flex rounded-xl border border-line bg-elevated p-1">
         {(
           [
             ["releases", "Releases"],
@@ -144,13 +145,13 @@ export function ReleasesPage() {
             onClick={() => setTab(value)}
             disabled={value === "tags" && !canReadGit}
             className={cn(
-              "flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+              "flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
               tab === value
                 ? "bg-surface text-ink shadow-card"
                 : "text-muted hover:text-ink"
             )}
           >
-            <Tag className="size-3.5" strokeWidth={1.5} />
+            <Tag className="size-4" strokeWidth={1.5} />
             {label}
           </button>
         ))}
@@ -158,11 +159,12 @@ export function ReleasesPage() {
 
       {tab === "releases" ? (
         releases.isLoading ? (
-          <div className="space-y-3">
-            {[1, 2].map((key) => (
-              <div key={key} className="h-32 rounded-xl bg-elevated" />
-            ))}
-          </div>
+          <ListSkeleton rows={3} />
+        ) : releases.error ? (
+          <ErrorState
+            title="Could not load releases"
+            onRetry={() => void releases.refetch()}
+          />
         ) : releaseList.length === 0 ? (
           <EmptyState
             icon={Tag}
@@ -171,7 +173,7 @@ export function ReleasesPage() {
             action={
               canManage ? (
                 <Button variant="primary" onClick={() => openCreate()}>
-                  <Plus className="size-4" />
+                  <Plus className="size-4" strokeWidth={1.5} />
                   New release
                 </Button>
               ) : null
@@ -184,12 +186,12 @@ export function ReleasesPage() {
                 key={release.id}
                 className="rounded-xl border border-line bg-surface shadow-card"
               >
-                <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3">
+                <div className="flex flex-wrap items-center gap-2.5 border-b border-line px-6 py-3.5">
                   <Badge tone="accent">
-                    <Tag className="size-3" />
+                    <Tag className="size-3" strokeWidth={1.5} />
                     <span className="font-mono">{release.tagName}</span>
                   </Badge>
-                  <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">
+                  <h2 className="min-w-0 flex-1 truncate text-base font-medium text-ink">
                     {release.title}
                   </h2>
                   {!release.tag.exists ? (
@@ -199,15 +201,15 @@ export function ReleasesPage() {
                     <div className="flex items-center gap-1">
                       <Button
                         variant="ghost"
-                        size="icon-sm"
+                        size="icon"
                         aria-label={`Edit ${release.title}`}
                         onClick={() => openEdit(release)}
                       >
-                        <Pencil className="size-3.5" />
+                        <Pencil className="size-4" strokeWidth={1.5} />
                       </Button>
                       <Button
                         variant="ghost"
-                        size="icon-sm"
+                        size="icon"
                         aria-label={`Delete ${release.title}`}
                         onClick={() => {
                           void confirm({
@@ -221,13 +223,13 @@ export function ReleasesPage() {
                           });
                         }}
                       >
-                        <Trash2 className="size-3.5" />
+                        <Trash2 className="size-4" strokeWidth={1.5} />
                       </Button>
                     </div>
                   ) : null}
                 </div>
-                <div className="px-5 py-4">
-                  <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
+                <div className="px-6 py-4">
+                  <div className="flex flex-wrap items-center gap-2.5 text-xs text-muted">
                     {release.author ? (
                       <span className="flex items-center gap-1.5">
                         <Avatar
@@ -240,19 +242,19 @@ export function ReleasesPage() {
                         </span>
                       </span>
                     ) : null}
-                    <span>released {relativeTime(release.createdAt)}</span>
+                    <span>Released {relativeTime(release.createdAt)}</span>
                     {release.tag.sha ? (
                       <Link
                         to={`${base}/repository/commits/${release.tag.sha}`}
-                        className="flex items-center gap-1 font-mono text-[11px] text-muted hover:text-ink"
+                        className="inline-flex items-center gap-1 font-mono text-muted hover:text-ink"
                       >
-                        <GitCommit className="size-3" />
+                        <GitCommit className="size-3.5" strokeWidth={1.5} />
                         {release.tag.sha.slice(0, 8)}
                       </Link>
                     ) : null}
                   </div>
                   {release.description ? (
-                    <div className="mt-3 border-t border-line pt-3">
+                    <div className="mt-4 max-h-72 overflow-y-auto border-t border-line pt-4">
                       <Markdown>{release.description}</Markdown>
                     </div>
                   ) : null}
@@ -268,15 +270,15 @@ export function ReleasesPage() {
           description="Tags are repository metadata. Ask for reporter access to browse them."
         />
       ) : tags.isLoading ? (
-        <div className="h-48 rounded-xl bg-elevated" />
+        <ListSkeleton rows={4} />
       ) : tagList.length === 0 ? (
         <EmptyState
           icon={Tag}
           title="No tags yet"
           description={
             <>
-              Push a tag from your checkout, then refresh the repository:
-              <code className="mt-2 block rounded-md border border-line bg-canvas px-3 py-2 text-left font-mono text-[11px] text-ink">
+              Push a tag from your local checkout, then sync branches:
+              <code className="mt-3 block rounded-lg border border-line bg-canvas px-3.5 py-2.5 text-left font-mono text-xs text-ink">
                 git tag v1.0.0
                 <br />
                 git push origin v1.0.0
@@ -292,25 +294,25 @@ export function ReleasesPage() {
               return (
                 <div
                   key={tag.name}
-                  className="flex flex-wrap items-center gap-3 px-5 py-3.5"
+                  className="flex flex-wrap items-center gap-3.5 px-5 py-4"
                 >
-                  <span className="flex items-center gap-2 font-mono text-[13px] font-medium text-ink">
-                    <Tag className="size-3.5 text-faint" />
+                  <span className="flex items-center gap-2 font-mono text-sm font-medium text-ink">
+                    <Tag className="size-4 text-faint" strokeWidth={1.5} />
                     {tag.name}
                   </span>
                   <div className="min-w-0 flex-1">
                     {tag.commit ? (
                       <>
-                        <p className="truncate text-[12px] text-muted">
+                        <p className="truncate text-[13px] text-muted">
                           {tag.commit.message.split("\n")[0]}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-faint">
+                        <p className="mt-0.5 text-xs text-faint">
                           {tag.commit.author.name} ·{" "}
                           {relativeTime(tag.commit.committedAt)}
                         </p>
                       </>
                     ) : (
-                      <p className="text-[12px] text-faint">
+                      <p className="text-xs text-faint">
                         Commit not synced yet
                       </p>
                     )}
@@ -318,7 +320,7 @@ export function ReleasesPage() {
                   {tag.commit ? (
                     <Link
                       to={`${base}/repository/commits/${tag.sha}`}
-                      className="shrink-0 rounded-md border border-line px-2 py-1 font-mono text-[10px] text-muted hover:text-ink"
+                      className="inline-flex min-h-9 shrink-0 items-center rounded-md border border-line bg-canvas px-2.5 font-mono text-xs text-muted hover:text-ink"
                     >
                       {tag.sha.slice(0, 8)}
                     </Link>
@@ -328,10 +330,9 @@ export function ReleasesPage() {
                   ) : canManage ? (
                     <Button
                       variant="secondary"
-                      size="sm"
                       onClick={() => openCreate(tag.name)}
                     >
-                      <Plus className="size-3.5" />
+                      <Plus className="size-4" strokeWidth={1.5} />
                       Create release
                     </Button>
                   ) : null}
@@ -350,15 +351,15 @@ export function ReleasesPage() {
             </DialogTitle>
             <DialogDescription>
               {editing
-                ? "Update the title and notes for this release."
-                : "Pick a synced tag and describe what shipped."}
+                ? "Update the title and notes for this release"
+                : "Choose a synced tag and describe what shipped"}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={submit} className="space-y-4">
             {!editing ? (
               <div className="space-y-1.5">
                 <Label htmlFor="release-tag">Tag</Label>
-                <select
+                <Select
                   id="release-tag"
                   value={tagName}
                   onChange={(event) => {
@@ -366,7 +367,7 @@ export function ReleasesPage() {
                     setTagName(value);
                     if (!title.trim()) setTitle(value);
                   }}
-                  className="h-9 w-full rounded-md border border-line bg-surface px-3 font-mono text-[12px]"
+                  className="font-mono text-sm"
                   required
                 >
                   <option value="">Choose a tag</option>
@@ -375,9 +376,9 @@ export function ReleasesPage() {
                       {tag.name}
                     </option>
                   ))}
-                </select>
+                </Select>
                 {availableTags.length === 0 ? (
-                  <p className="text-[11px] text-faint">
+                  <p className="text-xs text-faint">
                     Every synced tag already has a release. Push a new tag
                     first.
                   </p>
@@ -387,7 +388,7 @@ export function ReleasesPage() {
               <div className="flex items-center gap-2">
                 <Label>Tag</Label>
                 <Badge tone="accent">
-                  <Tag className="size-3" />
+                  <Tag className="size-3" strokeWidth={1.5} />
                   <span className="font-mono">{editing.tagName}</span>
                 </Badge>
               </div>
@@ -406,14 +407,16 @@ export function ReleasesPage() {
             </div>
             <div className="overflow-hidden rounded-xl border border-line bg-surface">
               <div className="flex items-center justify-between border-b border-line px-4 py-2">
-                <span className="mono-label">Notes</span>
-                <div className="flex rounded-md border border-line bg-canvas p-0.5">
+                <span className="mono-label">Release notes</span>
+                <div className="flex rounded-lg border border-line bg-elevated p-0.5">
                   <button
                     type="button"
                     onClick={() => setPreview(false)}
                     className={cn(
-                      "rounded px-2 py-1 text-[11px]",
-                      !preview ? "bg-surface text-ink shadow-sm" : "text-muted"
+                      "min-h-8 rounded-md px-3 text-xs font-medium",
+                      !preview
+                        ? "bg-surface text-ink shadow-card"
+                        : "text-muted hover:text-ink"
                     )}
                   >
                     Write
@@ -422,8 +425,10 @@ export function ReleasesPage() {
                     type="button"
                     onClick={() => setPreview(true)}
                     className={cn(
-                      "rounded px-2 py-1 text-[11px]",
-                      preview ? "bg-surface text-ink shadow-sm" : "text-muted"
+                      "min-h-8 rounded-md px-3 text-xs font-medium",
+                      preview
+                        ? "bg-surface text-ink shadow-card"
+                        : "text-muted hover:text-ink"
                     )}
                   >
                     Preview
@@ -431,25 +436,23 @@ export function ReleasesPage() {
                 </div>
               </div>
               {preview ? (
-                <div className="min-h-40 px-4 py-3">
+                <div className="min-h-36 px-4 py-3">
                   {description ? (
                     <Markdown>{description}</Markdown>
                   ) : (
-                    <p className="text-[13px] text-faint">
-                      Nothing to preview.
-                    </p>
+                    <p className="text-sm text-faint">Nothing to preview.</p>
                   )}
                 </div>
               ) : (
                 <Textarea
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
-                  rows={8}
+                  rows={6}
                   maxLength={100_000}
                   placeholder={
-                    "## Highlights\n\n- What shipped\n\n## Fixes\n\n- [ ] …"
+                    "## Highlights\n\n- What shipped\n\n## Fixes\n\n- Bug fixes"
                   }
-                  className="min-h-40 rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0"
+                  className="min-h-36 rounded-none border-0 bg-transparent focus-visible:ring-0"
                 />
               )}
             </div>

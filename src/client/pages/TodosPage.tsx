@@ -12,6 +12,8 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/EmptyState";
+import { ErrorState, ListSkeleton } from "@/components/FeedbackState";
+import { PageHeader } from "@/components/PageHeader";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { api, errorMessage } from "@/lib/api";
@@ -39,18 +41,27 @@ function todoLink(todo: Todo): string {
 }
 
 function TodoIcon({ todo }: { todo: Todo }) {
-  if (todo.action === "mentioned") return <AtSign className="size-3.5" />;
+  if (todo.action === "mentioned")
+    return <AtSign className="size-4" strokeWidth={1.5} />;
   if (todo.targetType === "merge_request")
-    return <GitPullRequest className="size-3.5" />;
-  return <CircleDot className="size-3.5" />;
+    return <GitPullRequest className="size-4" strokeWidth={1.5} />;
+  return <CircleDot className="size-4" strokeWidth={1.5} />;
 }
+
+type ActionFilter = "all" | "review_requested" | "assigned" | "mentioned";
 
 export function TodosPage() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<"pending" | "done">("pending");
+  const [actionFilter, setActionFilter] = useState<ActionFilter>("all");
   const todos = useTodos(tab);
   const list = todos.data?.todos ?? [];
   const pendingCount = todos.data?.pendingCount ?? 0;
+
+  const filtered =
+    actionFilter === "all"
+      ? list
+      : list.filter((item) => item.action === actionFilter);
 
   async function refresh() {
     await queryClient.invalidateQueries({ queryKey: ["todos"] });
@@ -66,102 +77,144 @@ export function TodosPage() {
   const doneAll = useMutation({
     mutationFn: () => api.post("/todos/done-all"),
     onSuccess: async () => {
-      toast.success("All to-dos marked done");
+      toast.success("All items marked done");
       await refresh();
     },
     onError: (error) => toast.error(errorMessage(error)),
   });
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-baseline gap-2.5">
-          <h1 className="text-xl font-medium tracking-[-0.015em] text-ink">
-            To do
-          </h1>
-          <span className="font-mono text-xs tabular-nums text-faint">
-            {pendingCount} pending
-          </span>
-        </div>
-        {tab === "pending" && pendingCount > 0 ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => doneAll.mutate()}
-            disabled={doneAll.isPending}
-          >
-            {doneAll.isPending ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <Check className="size-4" strokeWidth={1.5} />
-            )}
-            Mark all done
-          </Button>
-        ) : null}
-      </header>
+    <div className="space-y-6">
+      <PageHeader
+        title="To do"
+        meta={`${pendingCount} pending`}
+        description="Review requests, issue assignments, and mentions waiting on you"
+        actions={
+          tab === "pending" && pendingCount > 0 ? (
+            <Button
+              variant="secondary"
+              onClick={() => doneAll.mutate()}
+              disabled={doneAll.isPending}
+            >
+              {doneAll.isPending ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Check className="size-4" strokeWidth={1.5} />
+              )}
+              Mark all done
+            </Button>
+          ) : null
+        }
+      />
 
-      <div className="inline-flex rounded-lg border border-line bg-elevated p-0.5">
-        {(
-          [
-            ["pending", "Pending"],
-            ["done", "Done"],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => setTab(value)}
-            className={cn(
-              "h-8 rounded-md px-3 text-[13px] font-medium transition-colors",
-              tab === value
-                ? "bg-surface text-ink shadow-card"
-                : "text-muted hover:text-ink"
-            )}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-xl border border-line bg-elevated p-1">
+          {(
+            [
+              ["pending", "Pending"],
+              ["done", "Done"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setTab(value)}
+              className={cn(
+                "min-h-10 rounded-lg px-4 text-sm font-medium transition-colors",
+                tab === value
+                  ? "bg-surface text-ink shadow-card"
+                  : "text-muted hover:text-ink"
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              ["all", "All types"],
+              ["review_requested", "Reviews"],
+              ["assigned", "Assigned"],
+              ["mentioned", "Mentions"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setActionFilter(value)}
+              className={cn(
+                "min-h-10 rounded-lg border px-3 text-xs font-medium transition-colors",
+                actionFilter === value
+                  ? "border-accent/30 bg-accent-soft text-accent-strong"
+                  : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="min-h-[280px]">
         {todos.isLoading ? (
-          <div className="space-y-2">
-            {[1, 2, 3].map((key) => (
-              <div key={key} className="h-16 rounded-xl bg-elevated" />
-            ))}
-          </div>
-        ) : list.length === 0 ? (
+          <ListSkeleton rows={4} />
+        ) : todos.error ? (
+          <ErrorState
+            title="Could not load to-do list"
+            onRetry={() => void todos.refetch()}
+          />
+        ) : filtered.length === 0 ? (
           <EmptyState
             icon={Inbox}
             className="min-h-[240px]"
-            title={tab === "pending" ? "Nothing to do" : "No completed to-dos"}
+            title={
+              actionFilter !== "all"
+                ? "No matching items"
+                : tab === "pending"
+                  ? "All caught up"
+                  : "No completed items"
+            }
             description={
-              tab === "pending"
-                ? "Assignments, review requests, and mentions appear here"
-                : "To-dos you mark done appear here"
+              actionFilter !== "all"
+                ? "Switch back to all types to view other items."
+                : tab === "pending"
+                  ? "Assignments, review requests, and mentions appear here."
+                  : "Items you mark done appear here."
+            }
+            action={
+              actionFilter !== "all" ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => setActionFilter("all")}
+                >
+                  Show all types
+                </Button>
+              ) : null
             }
           />
         ) : (
           <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
             <div className="divide-y divide-line">
-              {list.map((todo) => (
+              {filtered.map((todo) => (
                 <div
                   key={todo.id}
-                  className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-elevated/60"
+                  className="flex items-center gap-3.5 px-5 py-3.5 transition-colors hover:bg-elevated/50"
                 >
                   {todo.actor ? (
                     <Avatar
                       name={todo.actor.name}
                       src={todo.actor.image}
-                      className="size-8 shrink-0"
+                      className="size-9 shrink-0"
                     />
                   ) : (
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-line bg-canvas text-faint">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-line bg-canvas text-faint">
                       <TodoIcon todo={todo} />
                     </span>
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] text-muted">
+                    <p className="truncate text-sm text-muted">
                       <span className="font-medium text-ink">
                         {todo.actor?.name ?? "Someone"}
                       </span>{" "}
@@ -179,7 +232,7 @@ export function TodosPage() {
                   </div>
                   <Link
                     to={todoLink(todo)}
-                    className="hidden shrink-0 items-center gap-1 font-mono text-xs tabular-nums text-faint hover:text-ink sm:flex"
+                    className="hidden min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2.5 font-mono text-xs tabular-nums text-muted transition-colors hover:bg-elevated hover:text-ink sm:flex"
                   >
                     <TodoIcon todo={todo} />
                     {todo.targetType === "issue" ? "#" : "!"}
@@ -188,7 +241,7 @@ export function TodosPage() {
                   {todo.state === "pending" ? (
                     <Button
                       variant="ghost"
-                      size="icon-sm"
+                      size="icon"
                       aria-label="Mark done"
                       title="Mark done"
                       disabled={setState.isPending}
@@ -201,7 +254,7 @@ export function TodosPage() {
                   ) : (
                     <Button
                       variant="ghost"
-                      size="icon-sm"
+                      size="icon"
                       aria-label="Restore to-do"
                       title="Restore"
                       disabled={setState.isPending}

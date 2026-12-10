@@ -1,8 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Pencil, Plus, Tag, Trash2 } from "lucide-react";
+import { ArrowLeft, Loader2, Pencil, Plus, Tag, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
+import { useConfirm } from "@/components/ConfirmDialog";
+import { EmptyState } from "@/components/EmptyState";
+import { ErrorState, ListSkeleton } from "@/components/FeedbackState";
+import { PageHeader } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,7 +20,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useConfirm } from "@/components/ConfirmDialog";
 import { api, errorMessage } from "@/lib/api";
 import { useLabels } from "@/lib/queries";
 import type { ProjectLabel } from "@/lib/types";
@@ -32,7 +35,7 @@ export function LabelsPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<ProjectLabel | null>(null);
   const [title, setTitle] = useState("");
-  const [color, setColor] = useState("#bd5d18");
+  const [color, setColor] = useState("#b84c0e");
   const [description, setDescription] = useState("");
   const base = `/groups/${groupSlug}/${projectSlug}`;
   const apiBase = `/groups/${groupSlug}/projects/${projectSlug}`;
@@ -47,7 +50,7 @@ export function LabelsPage() {
   function openCreate() {
     setEditing(null);
     setTitle("");
-    setColor("#bd5d18");
+    setColor("#b84c0e");
     setDescription("");
     setDialogOpen(true);
   }
@@ -95,44 +98,57 @@ export function LabelsPage() {
   });
 
   return (
-    <div className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-base font-semibold tracking-tight">
-          <Link to={`${base}/issues`} className="text-muted hover:text-ink">
+    <div className="space-y-5">
+      <PageHeader
+        breadcrumb={
+          <Link
+            to={`${base}/issues`}
+            className="inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-muted hover:text-ink"
+          >
+            <ArrowLeft className="size-3.5" strokeWidth={1.5} />
             Issues
           </Link>
-          <span className="mx-1.5 text-faint">/</span>
-          Labels
-        </h1>
-        {canManage ? (
-          <Button variant="primary" onClick={openCreate}>
-            <Plus className="size-4" />
-            New label
-          </Button>
-        ) : null}
-      </header>
+        }
+        title="Labels"
+        meta={`${labels.data?.labels.length ?? 0} total`}
+        actions={
+          canManage ? (
+            <Button variant="primary" onClick={openCreate}>
+              <Plus className="size-4" strokeWidth={1.5} />
+              New label
+            </Button>
+          ) : null
+        }
+      />
 
-      <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
-        {labels.isLoading ? (
-          <div className="divide-y divide-line">
-            {[1, 2, 3].map((key) => (
-              <div key={key} className="h-16 bg-elevated/60" />
-            ))}
-          </div>
-        ) : (labels.data?.labels.length ?? 0) === 0 ? (
-          <div className="px-5 py-16 text-center">
-            <Tag className="mx-auto size-6 text-faint" />
-            <p className="mt-3 text-sm font-medium">No labels yet</p>
-            <p className="mt-1 text-[13px] text-muted">
-              Labels make issues easier to scan and boards easier to arrange.
-            </p>
-          </div>
-        ) : (
+      {labels.isLoading ? (
+        <ListSkeleton rows={4} />
+      ) : labels.error ? (
+        <ErrorState
+          title="Could not load labels"
+          onRetry={() => void labels.refetch()}
+        />
+      ) : (labels.data?.labels.length ?? 0) === 0 ? (
+        <EmptyState
+          icon={Tag}
+          title="No labels yet"
+          description="Labels make issues easier to categorize and power board columns."
+          action={
+            canManage ? (
+              <Button variant="primary" onClick={openCreate}>
+                <Plus className="size-4" strokeWidth={1.5} />
+                New label
+              </Button>
+            ) : null
+          }
+        />
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
           <div className="divide-y divide-line">
             {labels.data?.labels.map((label) => (
               <div
                 key={label.id}
-                className="flex items-center gap-3 px-5 py-3.5"
+                className="flex items-center gap-3.5 px-5 py-3.5"
               >
                 <span
                   className="size-3 shrink-0 rounded-full"
@@ -140,13 +156,13 @@ export function LabelsPage() {
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[13px] font-medium">
+                    <span className="text-sm font-medium text-ink">
                       {label.title}
                     </span>
                     <Badge tone="outline">{label.openIssues} open</Badge>
                   </div>
                   {label.description ? (
-                    <p className="mt-0.5 truncate text-[11px] text-faint">
+                    <p className="mt-0.5 truncate text-xs text-muted">
                       {label.description}
                     </p>
                   ) : null}
@@ -155,20 +171,20 @@ export function LabelsPage() {
                   <div className="flex items-center gap-1">
                     <Button
                       variant="ghost"
-                      size="icon-sm"
+                      size="icon"
                       onClick={() => openEdit(label)}
                       aria-label={`Edit ${label.title}`}
                     >
-                      <Pencil className="size-3.5" />
+                      <Pencil className="size-4" strokeWidth={1.5} />
                     </Button>
                     <Button
                       variant="ghost"
-                      size="icon-sm"
+                      size="icon"
                       onClick={() => {
                         void confirm({
                           title: `Delete ${label.title}?`,
                           description:
-                            "The label is removed from issues and from board columns.",
+                            "The label is removed from issues and board columns.",
                           confirmLabel: "Delete label",
                           tone: "danger",
                         }).then((accepted) => {
@@ -177,22 +193,22 @@ export function LabelsPage() {
                       }}
                       aria-label={`Delete ${label.title}`}
                     >
-                      <Trash2 className="size-3.5" />
+                      <Trash2 className="size-4" strokeWidth={1.5} />
                     </Button>
                   </div>
                 ) : null}
               </div>
             ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{editing ? "Edit label" : "New label"}</DialogTitle>
             <DialogDescription>
-              Keep names short. The color is used in issue lists and boards.
+              Keep names short. The color appears in issue lists and boards.
             </DialogDescription>
           </DialogHeader>
           <form
@@ -202,7 +218,7 @@ export function LabelsPage() {
             }}
             className="space-y-4"
           >
-            <div className="grid gap-4 sm:grid-cols-[1fr_90px]">
+            <div className="grid gap-4 sm:grid-cols-[1fr_100px]">
               <div className="space-y-1.5">
                 <Label htmlFor="label-name">Name</Label>
                 <Input
@@ -221,7 +237,7 @@ export function LabelsPage() {
                   type="color"
                   value={color}
                   onChange={(event) => setColor(event.target.value)}
-                  className="h-9 w-full rounded-md border border-line bg-surface p-1"
+                  className="h-11 w-full cursor-pointer rounded-lg border border-line bg-surface p-1"
                 />
               </div>
             </div>
@@ -234,10 +250,15 @@ export function LabelsPage() {
                 rows={3}
               />
             </div>
-            <div className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2">
+            <div className="flex items-center gap-2 rounded-xl border border-line bg-canvas px-4 py-3">
+              <span className="text-xs text-muted">Preview</span>
               <span
-                className="rounded-full px-2 py-0.5 text-[11px]"
-                style={{ backgroundColor: `${color}18`, color }}
+                className="rounded-md border px-2 py-0.5 text-xs font-medium"
+                style={{
+                  borderColor: `${color}44`,
+                  backgroundColor: `${color}14`,
+                  color,
+                }}
               >
                 {title || "label preview"}
               </span>

@@ -3,45 +3,47 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --canvas: #f7f7f5;
+  --canvas: #f6f6f4;
   --surface: #ffffff;
-  --elevated: #f1f1ee;
-  --ink: #18181b;
+  --elevated: #f0f0ec;
+  --ink: #17171a;
   --muted: #52525b;
   --faint: #6c6c75;
-  --line: rgb(24 24 27 / 0.09);
-  --line-strong: rgb(24 24 27 / 0.16);
-  --accent: #c25712;
-  --accent-strong: #9e440c;
-  --accent-soft: #fdf1e7;
-  --green: #1f7a4c;
-  --green-soft: #e6f4ec;
-  --red: #c23b32;
-  --red-soft: #fbe9e7;
-  --blue: #2563a8;
-  --blue-soft: #e8f1fb;
-  --shadow: 0 1px 2px rgb(24 24 27 / 0.05);
+  --line: rgb(23 23 26 / 0.08);
+  --line-strong: rgb(23 23 26 / 0.16);
+  --accent: #b84c0e;
+  --accent-strong: #963d0a;
+  --accent-soft: #fdf0e6;
+  --green: #16794b;
+  --green-soft: #e7f5ee;
+  --red: #c2362d;
+  --red-soft: #fceae8;
+  --blue: #225ea3;
+  --blue-soft: #e9f2fc;
+  --shadow: 0 1px 2px rgb(23 23 26 / 0.04);
+  --shadow-float: 0 12px 32px rgb(23 23 26 / 0.1);
 }
 
 .dark {
-  --canvas: #131315;
-  --surface: #19191c;
+  --canvas: #121214;
+  --surface: #18181b;
   --elevated: #232327;
   --ink: #ededef;
   --muted: #a1a1aa;
-  --faint: #85858f;
+  --faint: #84848f;
   --line: rgb(237 237 239 / 0.08);
-  --line-strong: rgb(237 237 239 / 0.15);
-  --accent: #ef9d55;
-  --accent-strong: #f6b274;
-  --accent-soft: rgb(239 157 85 / 0.13);
+  --line-strong: rgb(237 237 239 / 0.16);
+  --accent: #ef994f;
+  --accent-strong: #f6b072;
+  --accent-soft: rgb(239 153 79 / 0.14);
   --green: #4cc38a;
-  --green-soft: rgb(76 195 138 / 0.13);
-  --red: #e56b63;
-  --red-soft: rgb(229 107 99 / 0.13);
+  --green-soft: rgb(76 195 138 / 0.14);
+  --red: #e86b63;
+  --red-soft: rgb(232 107 99 / 0.14);
   --blue: #7ab4e8;
-  --blue-soft: rgb(122 180 232 / 0.13);
+  --blue-soft: rgb(122 180 232 / 0.14);
   --shadow: none;
+  --shadow-float: 0 16px 40px rgb(0 0 0 / 0.45);
 }
 
 @theme inline {
@@ -70,6 +72,7 @@
     "Geist Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
     monospace;
   --shadow-card: var(--shadow);
+  --shadow-float: var(--shadow-float);
   --radius-xl: 0.75rem;
   --radius-2xl: 1rem;
   --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
@@ -148,6 +151,19 @@
 }
 
 @layer components {
+  .page-container {
+    width: 100%;
+    max-width: 1280px;
+    margin-inline: auto;
+    padding-inline: 1.25rem;
+  }
+
+  @media (min-width: 640px) {
+    .page-container {
+      padding-inline: 2rem;
+    }
+  }
+
   .hairline {
     border: 1px solid var(--line);
   }
@@ -176,12 +192,12 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 1.25rem;
-    height: 1.25rem;
-    padding: 0 0.35rem;
+    min-width: 1.375rem;
+    height: 1.375rem;
+    padding: 0 0.375rem;
     border: 1px solid var(--line-strong);
     border-bottom-width: 2px;
-    border-radius: 0.3125rem;
+    border-radius: 0.375rem;
     background: var(--surface);
     font-family: var(--font-mono);
     font-size: 0.6875rem;
@@ -307,11 +323,11 @@
   .diff-view {
     overflow-x: auto;
     border: 1px solid var(--line);
-    border-radius: 0.5rem;
+    border-radius: 0.75rem;
     background: var(--surface);
     font-family: var(--font-mono);
-    font-size: 0.78rem;
-    line-height: 1.55;
+    font-size: 0.8125rem;
+    line-height: 1.6;
   }
 
   .diff-line {
@@ -321,15 +337,15 @@
   }
 
   .diff-line-add {
-    background: rgb(45 122 86 / 0.12);
+    background: rgb(22 121 75 / 0.11);
   }
 
   .diff-line-del {
-    background: rgb(174 63 55 / 0.12);
+    background: rgb(194 54 45 / 0.11);
   }
 
   .diff-gutter {
-    width: 3.2rem;
+    width: 3.25rem;
     flex: none;
     border-right: 1px solid var(--line);
     padding: 0 0.5rem;
@@ -355,21 +371,21 @@
 @keyframes dialog-in {
   from {
     opacity: 0;
-    transform: scale(0.98);
+    transform: translateY(6px) scale(0.99);
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: translateY(0) scale(1);
   }
 }
 
 @layer components {
   .animate-overlay-in {
-    animation: overlay-in 160ms var(--ease-soft) both;
+    animation: overlay-in 150ms var(--ease-soft) both;
   }
 
   .animate-dialog-in {
-    animation: dialog-in 200ms var(--ease-soft) both;
+    animation: dialog-in 180ms var(--ease-soft) both;
   }
 }
 
@@ -388,12 +404,12 @@
   .code-view {
     overflow: auto;
     border: 1px solid var(--line);
-    border-radius: 0.5rem;
+    border-radius: 0.75rem;
     background: #161619;
     color: #ededef;
     font-family: var(--font-mono);
     font-size: 0.8125rem;
-    line-height: 1.6;
+    line-height: 1.65;
   }
 
   .code-view table {
@@ -410,7 +426,7 @@
     border-right: 1px solid rgb(255 255 255 / 0.08);
     padding: 0 0.75rem;
     text-align: right;
-    color: #746b5f;
+    color: #7a7a85;
     user-select: none;
   }
 
@@ -436,8 +452,7 @@
   }
 
   .prose-md .hljs-comment {
-    color: #7f7569;
-    font-style: italic;
+    color: #84848f;
   }
 
   .prose-md .hljs-title,

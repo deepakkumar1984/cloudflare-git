@@ -27,21 +27,21 @@ function CodeRow({ label, value }: { label: string; value: string }) {
 
   return (
     <div>
-      <p className="mb-1.5 text-[11px] font-medium text-muted">{label}</p>
-      <div className="flex items-start gap-2 rounded-lg border border-line bg-[#1b1712] p-3 text-[#f4eee4]">
-        <code className="min-w-0 flex-1 break-all font-mono text-[11px] leading-5">
+      <p className="mb-1.5 text-xs font-medium text-muted">{label}</p>
+      <div className="flex items-start gap-2 rounded-xl border border-line bg-[#161619] p-3 text-[#ededef]">
+        <code className="min-w-0 flex-1 break-all py-1.5 font-mono text-xs leading-5">
           {value}
         </code>
         <button
           type="button"
           onClick={copy}
-          className="shrink-0 rounded p-1 text-[#b9ad9e] transition-colors hover:bg-white/10 hover:text-white"
+          className="flex size-10 shrink-0 items-center justify-center rounded-lg text-[#a1a1aa] transition-colors hover:bg-white/10 hover:text-white"
           aria-label={`Copy ${label}`}
         >
           {copied ? (
-            <Check className="size-3.5" />
+            <Check className="size-4 text-[#4cc38a]" strokeWidth={1.5} />
           ) : (
-            <Clipboard className="size-3.5" />
+            <Clipboard className="size-4" strokeWidth={1.5} />
           )}
         </button>
       </div>
@@ -106,26 +106,25 @@ export function CloneDialog({
         <DialogHeader>
           <DialogTitle>Clone & push</DialogTitle>
           <DialogDescription>
-            Credentials are created only when you ask for them, expire after 30
-            minutes, and are shown once. Never commit or share a token.
+            Temporary credentials expire after 30 minutes and are shown once
           </DialogDescription>
         </DialogHeader>
 
         {!ready ? (
-          <div className="rounded-lg border border-accent/25 bg-accent-soft px-4 py-3 text-[13px] text-accent-strong">
-            The repository is not ready yet. Retry provisioning from the project
-            banner first.
+          <div className="rounded-xl border border-accent/25 bg-accent-soft px-4 py-3 text-sm text-accent-strong">
+            The repository is not ready yet. Retry setup from the project banner
+            first.
           </div>
         ) : (
           <div className="space-y-5">
-            <div className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-canvas p-1">
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-elevated p-1">
               <button
                 type="button"
                 onClick={() => setScope("read")}
                 className={cn(
-                  "rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors",
+                  "h-10 rounded-lg px-3 text-[13px] font-medium transition-colors",
                   scope === "read"
-                    ? "bg-surface text-ink shadow-sm"
+                    ? "bg-surface text-ink shadow-card"
                     : "text-muted hover:text-ink"
                 )}
               >
@@ -136,9 +135,9 @@ export function CloneDialog({
                 onClick={() => setScope("write")}
                 disabled={!canWrite}
                 className={cn(
-                  "rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                  "h-10 rounded-lg px-3 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
                   scope === "write"
-                    ? "bg-surface text-ink shadow-sm"
+                    ? "bg-surface text-ink shadow-card"
                     : "text-muted hover:text-ink"
                 )}
               >
@@ -147,19 +146,22 @@ export function CloneDialog({
             </div>
 
             {!credentials ? (
-              <div className="rounded-lg border border-line bg-canvas/60 p-4">
+              <div className="rounded-xl border border-line bg-canvas/60 p-5">
                 <div className="flex items-start gap-3">
-                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface">
-                    <KeyRound className="size-4 text-accent" />
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-line bg-surface">
+                    <KeyRound
+                      className="size-4 text-accent"
+                      strokeWidth={1.5}
+                    />
                   </span>
                   <div>
-                    <p className="text-[13px] font-medium">
-                      Generate a short-lived credential
+                    <p className="text-sm font-medium text-ink">
+                      Generate a temporary token
                     </p>
-                    <p className="mt-1 text-[12px] leading-5 text-muted">
+                    <p className="mt-1 text-[13px] leading-5 text-muted">
                       {scope === "write"
-                        ? "Write credentials can push to any branch, including the default branch."
-                        : "Read credentials can clone, fetch, and pull."}
+                        ? "Allows cloning, fetching, and pushing to any branch."
+                        : "Allows cloning, fetching, and pulling without write access."}
                     </p>
                   </div>
                 </div>
@@ -172,42 +174,45 @@ export function CloneDialog({
                   {mutation.isPending ? (
                     <Loader2 className="size-4 animate-spin" />
                   ) : (
-                    <KeyRound className="size-4" />
+                    <KeyRound className="size-4" strokeWidth={1.5} />
                   )}
                   Generate credential
                 </Button>
               </div>
             ) : (
               <div className="space-y-4">
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                   <Badge
                     tone={credentials.scope === "write" ? "accent" : "neutral"}
                   >
-                    {credentials.scope}
+                    {credentials.scope === "write"
+                      ? "Read & write"
+                      : "Read only"}
                   </Badge>
                   <span>Expires {dateTime(credentials.expiresAt)}</span>
                 </div>
 
                 <CodeRow
                   label={
-                    scope === "write" ? "Push to an existing checkout" : "Clone"
+                    scope === "write" ? "Push from existing checkout" : "Clone"
                   }
                   value={scope === "write" ? pushCommand : cloneCommand}
                 />
-                <CodeRow label="Remote" value={remote ?? ""} />
+                <CodeRow label="Remote URL" value={remote ?? ""} />
 
-                <div className="flex items-start gap-2 rounded-lg border border-red/20 bg-red-soft px-3 py-2.5 text-[12px] leading-5 text-red">
-                  <ShieldAlert className="mt-0.5 size-3.5 shrink-0" />
+                <div className="flex items-start gap-2.5 rounded-xl border border-red/20 bg-red-soft px-4 py-3 text-[13px] leading-5 text-red">
+                  <ShieldAlert
+                    className="mt-0.5 size-4 shrink-0"
+                    strokeWidth={1.5}
+                  />
                   <p>
-                    This token is visible in the command. Keep it out of shell
-                    history if the machine is shared, and close this dialog when
-                    you are done.
+                    This token appears in the command above. Avoid sharing it or
+                    saving it in shell history on shared machines.
                   </p>
                 </div>
 
                 <Button
                   variant="secondary"
-                  size="sm"
                   onClick={() => {
                     setCredentials(null);
                     mutation.mutate();
@@ -215,7 +220,7 @@ export function CloneDialog({
                   disabled={mutation.isPending}
                 >
                   {mutation.isPending ? (
-                    <Loader2 className="size-3.5 animate-spin" />
+                    <Loader2 className="size-4 animate-spin" />
                   ) : null}
                   Generate another
                 </Button>
@@ -223,7 +228,10 @@ export function CloneDialog({
             )}
 
             {error ? (
-              <p className="rounded-md border border-red/20 bg-red-soft px-3 py-2 text-[12px] text-red">
+              <p
+                role="alert"
+                className="rounded-lg border border-red/20 bg-red-soft px-3.5 py-2.5 text-[13px] text-red"
+              >
                 {error}
               </p>
             ) : null}

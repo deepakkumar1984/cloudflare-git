@@ -3,8 +3,10 @@ import {
   AlertTriangle,
   Archive,
   CircleDot,
+  FolderGit2,
   GitBranch,
   GitPullRequest,
+  Kanban,
   Loader2,
   Lock,
   Settings,
@@ -25,7 +27,7 @@ import { Button } from "@/components/ui/button";
 import { api, errorMessage } from "@/lib/api";
 import { useMe, useProject, useProjectImport } from "@/lib/queries";
 import type { ProjectPageResponse } from "@/lib/types";
-import { cn, roleTone } from "@/lib/utils";
+import { cn, formatRole, roleTone } from "@/lib/utils";
 
 export function useProjectContext(): ProjectPageResponse {
   return useOutletContext<ProjectPageResponse>();
@@ -33,9 +35,9 @@ export function useProjectContext(): ProjectPageResponse {
 
 function tabClass({ isActive }: { isActive: boolean }) {
   return cn(
-    "relative flex h-10 shrink-0 items-center gap-1.5 px-3 text-[13px] font-medium text-muted transition-colors hover:text-ink",
+    "relative flex h-11 shrink-0 items-center gap-2 px-3.5 text-sm font-medium text-muted transition-colors hover:text-ink",
     isActive &&
-      "text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-accent"
+      "text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-accent"
   );
 }
 
@@ -64,8 +66,6 @@ export function ProjectLayout() {
         ? api.post(
             `/groups/${groupSlug}/projects/${projectSlug}/import/retry`,
             {
-              // A failed full-history import is usually an Artifacts memory
-              // limit; retry shallow unless the user chose another depth.
               depth: latestImport.depth ?? 1,
             }
           )
@@ -86,9 +86,9 @@ export function ProjectLayout() {
 
   if (isLoading) {
     return (
-      <div className="space-y-4 px-6 py-5">
+      <div className="page-container space-y-5 py-6 sm:py-8">
         <div className="h-24 rounded-xl bg-elevated" />
-        <div className="h-10 rounded-lg bg-elevated" />
+        <div className="h-11 rounded-lg bg-elevated" />
         <div className="h-64 rounded-xl bg-elevated" />
       </div>
     );
@@ -96,15 +96,19 @@ export function ProjectLayout() {
 
   if (error || !data) {
     return (
-      <div className="m-6 rounded-xl border border-dashed border-line px-6 py-20 text-center">
-        <Lock className="mx-auto size-5 text-faint" strokeWidth={1.5} />
-        <h1 className="mt-3 text-sm font-medium">Project not found</h1>
-        <p className="mt-1 text-[13px] text-muted">
-          It may be private, archived, or the link may be wrong
-        </p>
-        <Button asChild variant="secondary" className="mt-4">
-          <Link to="/groups">Back to groups</Link>
-        </Button>
+      <div className="page-container py-8">
+        <div className="rounded-xl border border-dashed border-line bg-surface/50 px-6 py-20 text-center">
+          <Lock className="mx-auto size-5 text-faint" strokeWidth={1.5} />
+          <h1 className="mt-3 text-base font-medium text-ink">
+            Project not found
+          </h1>
+          <p className="mt-1 text-sm text-muted">
+            It may be private, archived, or the link may be wrong
+          </p>
+          <Button asChild variant="secondary" className="mt-5">
+            <Link to="/groups">Back to groups</Link>
+          </Button>
+        </div>
       </div>
     );
   }
@@ -114,7 +118,7 @@ export function ProjectLayout() {
   return (
     <div className="flex min-h-full flex-col">
       <header className="sticky top-0 z-20 border-b border-line bg-surface">
-        <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="page-container flex items-center justify-between gap-4 py-3">
           <div className="flex min-w-0 items-center gap-2">
             <Link
               to={`/groups/${group.slug}`}
@@ -123,7 +127,7 @@ export function ProjectLayout() {
               {group.slug}
             </Link>
             <span className="text-faint">/</span>
-            <h1 className="min-w-0 truncate text-base font-medium text-ink">
+            <h1 className="min-w-0 truncate text-lg font-medium tracking-[-0.015em] text-ink">
               {project.name}
             </h1>
             {project.archivedAt ? (
@@ -133,38 +137,41 @@ export function ProjectLayout() {
               </Badge>
             ) : null}
             {project.role ? (
-              <Badge tone={roleTone(project.role)}>{project.role}</Badge>
+              <Badge tone={roleTone(project.role)}>
+                {formatRole(project.role)}
+              </Badge>
             ) : null}
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
             {data.canReadGit ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setCloneOpen(true)}
-              >
+              <Button variant="secondary" onClick={() => setCloneOpen(true)}>
                 <GitBranch className="size-4" strokeWidth={1.5} />
                 Clone
               </Button>
             ) : null}
             {data.canManageSettings ? (
-              <Button asChild variant="ghost" size="sm">
+              <Button asChild variant="ghost">
                 <Link to={`/groups/${group.slug}/${project.slug}/settings`}>
                   <Settings className="size-4" strokeWidth={1.5} />
-                  Settings
+                  <span className="hidden sm:inline">Settings</span>
                 </Link>
               </Button>
             ) : null}
           </div>
         </div>
 
-        <nav className="mx-auto flex w-full max-w-[1440px] items-center gap-1 overflow-x-auto px-2 sm:px-4">
+        <nav
+          aria-label="Project sections"
+          className="page-container flex items-center gap-1 overflow-x-auto"
+        >
           <NavLink to="." end className={tabClass}>
+            <FolderGit2 className="size-4" strokeWidth={1.5} />
             Overview
           </NavLink>
           {data.canReadGit ? (
             <NavLink to="repository" className={tabClass}>
+              <GitBranch className="size-4" strokeWidth={1.5} />
               Repository
             </NavLink>
           ) : null}
@@ -176,6 +183,7 @@ export function ProjectLayout() {
             </span>
           </NavLink>
           <NavLink to="boards" className={tabClass}>
+            <Kanban className="size-4" strokeWidth={1.5} />
             Board
           </NavLink>
           <NavLink to="merge_requests" className={tabClass}>
@@ -196,17 +204,17 @@ export function ProjectLayout() {
         </nav>
       </header>
 
-      <div className="mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col px-4 py-5 sm:px-6">
+      <div className="page-container flex min-h-0 flex-1 flex-col py-6 sm:py-8">
         {me.data?.artifactsFake ? (
-          <p className="mb-4 rounded-lg border border-accent/25 bg-accent-soft px-3 py-2 text-xs text-accent-strong">
-            Demo Artifacts mode. Files are generated in memory.
+          <p className="mb-5 rounded-xl border border-accent/25 bg-accent-soft px-4 py-3 text-[13px] text-accent-strong">
+            Demo mode is active — repository files are stored in memory
           </p>
         ) : null}
 
         {me.data &&
         !me.data.artifactsFake &&
         project.artifactsRemote?.includes("fake-artifacts.local") ? (
-          <p className="mb-4 rounded-lg border border-accent/25 bg-accent-soft px-3 py-2 text-xs text-accent-strong">
+          <p className="mb-5 rounded-xl border border-accent/25 bg-accent-soft px-4 py-3 text-[13px] text-accent-strong">
             This repository was created in demo mode.{" "}
             <Link to="settings" className="font-medium underline">
               Re-import from settings
@@ -216,30 +224,30 @@ export function ProjectLayout() {
         ) : null}
 
         {project.provisioningState !== "ready" ? (
-          <div className="mb-4 flex flex-col justify-between gap-3 rounded-lg border border-accent/25 bg-accent-soft px-3.5 py-2.5 sm:flex-row sm:items-center">
-            <div className="flex items-start gap-2.5">
+          <div className="mb-5 flex flex-col justify-between gap-3 rounded-xl border border-accent/25 bg-accent-soft px-4 py-3.5 sm:flex-row sm:items-center">
+            <div className="flex items-start gap-3">
               <AlertTriangle
                 className="mt-0.5 size-4 shrink-0 text-accent"
                 strokeWidth={1.5}
               />
               <div>
-                <p className="text-[13px] font-medium text-accent-strong">
+                <p className="text-sm font-medium text-accent-strong">
                   {importActive
                     ? "Importing repository"
                     : latestImport?.status === "failed"
                       ? "Repository import failed"
                       : project.provisioningState === "failed"
                         ? "Repository setup failed"
-                        : "Repository is being prepared"}
+                        : "Preparing repository"}
                 </p>
-                <p className="mt-0.5 text-xs leading-5 text-accent-strong/85">
+                <p className="mt-0.5 text-[13px] leading-5 text-accent-strong/85">
                   {importActive
                     ? `Copying ${latestImport!.externalRepo} from the provider. This page updates automatically.`
                     : latestImport?.status === "failed"
                       ? latestImport.error ||
                         "The provider import did not complete."
                       : project.provisioningError ||
-                        "Creating the Cloudflare Artifacts repository."}
+                        "Setting up Git storage for this project."}
                 </p>
                 {retryError ? (
                   <p className="mt-1 text-xs text-red">{retryError}</p>
@@ -249,12 +257,11 @@ export function ProjectLayout() {
             {data.canManageSettings && !importActive ? (
               <Button
                 variant="secondary"
-                size="sm"
                 onClick={() => retry.mutate()}
                 disabled={retry.isPending}
               >
                 {retry.isPending ? (
-                  <Loader2 className="size-3.5 animate-spin" />
+                  <Loader2 className="size-4 animate-spin" />
                 ) : null}
                 {latestImport ? "Retry import" : "Retry setup"}
               </Button>
@@ -263,8 +270,9 @@ export function ProjectLayout() {
         ) : null}
 
         {project.archivedAt ? (
-          <p className="mb-4 rounded-lg border border-red/25 bg-red-soft px-3 py-2 text-xs text-red">
-            Archived and read-only. Unarchive from settings to make changes.
+          <p className="mb-5 rounded-xl border border-red/25 bg-red-soft px-4 py-3 text-[13px] text-red">
+            This project is archived and read-only. Restore it in settings to
+            make changes.
           </p>
         ) : null}
 

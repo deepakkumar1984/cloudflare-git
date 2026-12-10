@@ -254,7 +254,7 @@ export function DiffBrowser({
                       type="button"
                       onClick={() => setSelectedPath(file.path)}
                       className={cn(
-                        "flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors",
+                        "flex min-h-10 w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",
                         active
                           ? "bg-accent-soft text-accent-strong"
                           : "text-muted hover:bg-canvas hover:text-ink"
@@ -262,7 +262,7 @@ export function DiffBrowser({
                     >
                       <span
                         className={cn(
-                          "mt-0.5 font-mono text-[10px] font-semibold",
+                          "mt-0.5 font-mono text-xs font-semibold",
                           file.status === "added" && "text-green",
                           file.status === "deleted" && "text-red",
                           file.status === "renamed" && "text-blue",
@@ -271,7 +271,7 @@ export function DiffBrowser({
                       >
                         {statusLetter[file.status]}
                       </span>
-                      <span className="min-w-0 break-all font-mono text-[11px] leading-4">
+                      <span className="min-w-0 break-all font-mono text-xs leading-5">
                         {file.oldPath && file.oldPath !== file.path ? (
                           <>
                             <span className="text-faint">

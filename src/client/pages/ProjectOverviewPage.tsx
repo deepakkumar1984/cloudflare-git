@@ -1,71 +1,44 @@
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
   BookOpen,
-  CircleDot,
-  Clipboard,
   Check,
+  Clipboard,
   GitBranch,
-  GitCompareArrows,
   GitFork,
-  GitPullRequest,
   Loader2,
   Lock,
-  Users,
+  Maximize2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { ActivityFeed } from "@/components/ActivityFeed";
+import { EmptyState } from "@/components/EmptyState";
 import { Markdown } from "@/components/Markdown";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   useProjectActivity,
   useProjectImport,
   useRepositoryReadme,
 } from "@/lib/queries";
 import { GIT_PROVIDER_LABELS } from "@shared/constants";
-import { canCreateIssue } from "@shared/permissions";
+import {
+  copyText,
+  dateTime,
+  formatProvisioningState,
+  formatVisibility,
+  relativeTime,
+} from "@/lib/utils";
 import { useProjectContext } from "./ProjectLayout";
-import { copyText, dateTime, relativeTime } from "@/lib/utils";
-
-function Metric({
-  label,
-  value,
-  to,
-}: {
-  label: string;
-  value: number;
-  to?: string;
-}) {
-  const content = (
-    <>
-      <div className="min-w-0 flex-1">
-        <p className="text-xs text-muted">{label}</p>
-        <p className="mt-2 text-[28px] font-medium leading-none tabular-nums tracking-[-0.02em] text-ink">
-          {value}
-        </p>
-      </div>
-      {to ? (
-        <ArrowUpRight
-          className="size-4 shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100"
-          strokeWidth={1.5}
-        />
-      ) : null}
-    </>
-  );
-  const className =
-    "group flex items-start justify-between gap-3 rounded-xl border border-line bg-surface px-5 py-4 shadow-card transition-colors";
-  return to ? (
-    <Link to={to} className={`${className} hover:border-line-strong`}>
-      {content}
-    </Link>
-  ) : (
-    <div className={className}>{content}</div>
-  );
-}
 
 export function ProjectOverviewPage() {
   const { groupSlug = "", projectSlug = "" } = useParams();
@@ -75,11 +48,16 @@ export function ProjectOverviewPage() {
   const activity = useProjectActivity(groupSlug, projectSlug, 1, 12);
   const projectImport = useProjectImport(groupSlug, projectSlug);
   const [copied, setCopied] = useState(false);
+  const [readmeModalOpen, setReadmeModalOpen] = useState(false);
+  const [activityModalOpen, setActivityModalOpen] = useState(false);
+
   const base = `/groups/${groupSlug}/${projectSlug}`;
   const empty = project.branches === 0 && project.provisioningState === "ready";
   const imported = projectImport.data?.import ?? null;
   const importActive =
     imported?.status === "pending" || imported?.status === "importing";
+  const activityItems = activity.data?.activity ?? [];
+  const visibleActivity = activityItems.slice(0, 5);
 
   useEffect(() => {
     if (imported?.status !== "ready") return;
@@ -99,26 +77,26 @@ export function ProjectOverviewPage() {
   }
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.65fr)]">
-      <div className="space-y-6">
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,0.75fr)]">
+      <div className="min-w-0 space-y-6">
         {imported && (importActive || imported.status === "failed") ? (
-          <div className="flex items-start gap-3 rounded-xl border border-accent/25 bg-accent/5 px-4 py-3.5">
-            <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border border-accent/25 bg-surface text-accent">
+          <div className="flex items-start gap-3 rounded-xl border border-accent/25 bg-accent-soft px-4 py-3.5">
+            <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border border-accent/25 bg-surface text-accent">
               {importActive ? (
-                <Loader2 className="size-3.5 animate-spin" />
+                <Loader2 className="size-4 animate-spin" />
               ) : (
-                <GitFork className="size-3.5" />
+                <GitFork className="size-4" strokeWidth={1.5} />
               )}
             </span>
             <div className="min-w-0">
-              <p className="text-[12px] font-semibold">
+              <p className="text-sm font-medium text-accent-strong">
                 {importActive
                   ? `Importing from ${GIT_PROVIDER_LABELS[imported.provider]}`
                   : "Repository import failed"}
               </p>
-              <p className="mt-0.5 text-[11px] leading-5 text-muted">
+              <p className="mt-0.5 text-[13px] leading-5 text-accent-strong/85">
                 {importActive
-                  ? `Copying ${imported.externalRepo} into Cloudflare Artifacts. This page updates automatically.`
+                  ? `Copying ${imported.externalRepo}. This page updates automatically.`
                   : imported.error ||
                     "Open project settings to retry the import."}
               </p>
@@ -126,49 +104,172 @@ export function ProjectOverviewPage() {
           </div>
         ) : null}
 
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Metric
-            label="Open issues"
-            value={project.openIssues}
-            to={`${base}/issues`}
-          />
-          <Metric
-            label="Open merge requests"
-            value={project.openMergeRequests}
-            to={`${base}/merge_requests`}
-          />
-          <Metric
-            label="Branches"
-            value={project.branches}
-            to={canReadGit ? `${base}/repository/branches` : undefined}
-          />
-        </div>
+        <section
+          aria-label="Project metrics"
+          className="grid grid-cols-3 divide-x divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-card"
+        >
+          {[
+            {
+              label: "Open issues",
+              value: project.openIssues,
+              to: `${base}/issues`,
+            },
+            {
+              label: "Merge requests",
+              value: project.openMergeRequests,
+              to: `${base}/merge_requests`,
+            },
+            {
+              label: "Branches",
+              value: project.branches,
+              to: canReadGit ? `${base}/repository/branches` : undefined,
+            },
+          ].map((metric) => {
+            const inner = (
+              <>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-medium text-muted">
+                    {metric.label}
+                  </p>
+                  <p className="mt-2 text-3xl font-medium leading-none tabular-nums tracking-[-0.02em] text-ink">
+                    {metric.value}
+                  </p>
+                </div>
+                {metric.to ? (
+                  <ArrowUpRight
+                    className="size-4 shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100"
+                    strokeWidth={1.5}
+                  />
+                ) : null}
+              </>
+            );
+            return metric.to ? (
+              <Link
+                key={metric.label}
+                to={metric.to}
+                className="group flex items-start justify-between gap-2 px-5 py-4 transition-colors hover:bg-elevated/50"
+              >
+                {inner}
+              </Link>
+            ) : (
+              <div
+                key={metric.label}
+                className="flex items-start justify-between gap-2 px-5 py-4"
+              >
+                {inner}
+              </div>
+            );
+          })}
+        </section>
 
+        {empty && canReadGit ? (
+          <EmptyState
+            icon={GitBranch}
+            title="This repository is empty"
+            description={
+              <>
+                Click <span className="font-medium text-ink">Clone</span> in the
+                header, generate a write credential, and push your first commit
+                to{" "}
+                <code className="font-mono text-xs text-ink">
+                  {project.defaultBranch}
+                </code>
+                .
+              </>
+            }
+            action={
+              <Button asChild variant="secondary">
+                <Link to={`${base}/repository`}>
+                  <GitBranch className="size-4" strokeWidth={1.5} />
+                  Open repository
+                </Link>
+              </Button>
+            }
+          />
+        ) : readme.data?.readme ? (
+          <Card className="overflow-hidden">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2 py-3">
+              <CardTitle className="flex items-center gap-2 font-mono text-sm">
+                <BookOpen className="size-4 text-muted" strokeWidth={1.5} />
+                {readme.data.readme.path}
+              </CardTitle>
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setReadmeModalOpen(true)}
+                >
+                  <Maximize2 className="size-4" strokeWidth={1.5} />
+                  Expand
+                </Button>
+                <Button asChild variant="ghost">
+                  <Link
+                    to={`${base}/repository/blob?${new URLSearchParams({
+                      ref: project.defaultBranch,
+                      path: readme.data.readme.path,
+                    }).toString()}`}
+                  >
+                    View file
+                  </Link>
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="max-h-[26rem] overflow-y-auto">
+              <Markdown>{readme.data.readme.content}</Markdown>
+            </CardContent>
+          </Card>
+        ) : canReadGit ? (
+          <EmptyState
+            icon={BookOpen}
+            title="No README found"
+            description="Add a README.md file on the default branch to document this project here."
+            action={
+              <Button asChild variant="secondary">
+                <Link to={`${base}/repository`}>Browse repository files</Link>
+              </Button>
+            }
+          />
+        ) : null}
+      </div>
+
+      <aside className="min-w-0 space-y-6">
         <Card>
-          <CardHeader className="flex items-center justify-between">
-            <CardTitle>About this project</CardTitle>
-            <Badge tone="outline">
-              <Lock className="size-3" />
-              {project.visibility}
-            </Badge>
+          <CardHeader className="flex items-center justify-between gap-2 py-4">
+            <CardTitle>About</CardTitle>
+            <div className="flex items-center gap-1.5">
+              <Badge tone="outline">
+                <Lock className="size-3" strokeWidth={1.5} />
+                {formatVisibility(project.visibility)}
+              </Badge>
+              {canReadGit ? (
+                <Badge
+                  tone={
+                    project.provisioningState === "ready" ? "green" : "accent"
+                  }
+                >
+                  {formatProvisioningState(project.provisioningState)}
+                </Badge>
+              ) : null}
+            </div>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <p className="text-sm leading-7 text-muted">
-              {project.description || "No description has been added yet."}
+          <CardContent className="space-y-5">
+            <p className="text-sm leading-6 text-muted">
+              {project.description || "No description added yet."}
             </p>
-            <dl className="grid gap-4 border-t border-line pt-4 text-[12px] sm:grid-cols-2 lg:grid-cols-4">
+
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3.5 border-t border-line pt-4 text-[13px]">
               <div>
-                <dt className="text-faint">Owner</dt>
+                <dt className="text-xs text-faint">Owner</dt>
                 <dd className="mt-1 text-ink">
                   {project.owner ? (
                     <Link
                       to={`${base}/members`}
-                      className="inline-flex items-center gap-1.5 hover:text-accent"
+                      className="inline-flex max-w-full items-center gap-1.5 hover:text-accent"
                     >
                       <Avatar
                         name={project.owner.name}
                         src={project.owner.image}
-                        className="size-5 text-[9px]"
+                        className="size-5 text-[10px]"
                       />
                       <span className="truncate font-medium">
                         {project.owner.name}
@@ -185,8 +286,8 @@ export function ProjectOverviewPage() {
                 </dd>
               </div>
               <div>
-                <dt className="text-faint">Default branch</dt>
-                <dd className="mt-1 font-mono text-ink">
+                <dt className="text-xs text-faint">Default branch</dt>
+                <dd className="mt-1 truncate font-mono text-ink">
                   {canReadGit ? (
                     <Link
                       to={`${base}/repository/branches`}
@@ -200,11 +301,11 @@ export function ProjectOverviewPage() {
                 </dd>
               </div>
               <div>
-                <dt className="text-faint">Created</dt>
+                <dt className="text-xs text-faint">Created</dt>
                 <dd className="mt-1 text-ink">{dateTime(project.createdAt)}</dd>
               </div>
               <div>
-                <dt className="text-faint">Last sync</dt>
+                <dt className="text-xs text-faint">Last synced</dt>
                 <dd className="mt-1 text-ink">
                   {project.lastSyncedAt
                     ? relativeTime(project.lastSyncedAt)
@@ -212,206 +313,79 @@ export function ProjectOverviewPage() {
                 </dd>
               </div>
             </dl>
+
+            {canReadGit && project.artifactsRemote ? (
+              <div className="border-t border-line pt-4">
+                <p className="text-xs text-faint">Git remote</p>
+                <div className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-line bg-canvas pl-3 pr-1">
+                  <code className="min-w-0 flex-1 truncate py-2 font-mono text-xs text-muted">
+                    {project.artifactsRemote}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={copyRemote}
+                    className="flex size-10 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface hover:text-ink"
+                    aria-label="Copy remote URL"
+                    title="Copy remote URL"
+                  >
+                    {copied ? (
+                      <Check className="size-4 text-green" strokeWidth={1.5} />
+                    ) : (
+                      <Clipboard className="size-4" strokeWidth={1.5} />
+                    )}
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
 
-        {readme.data?.readme ? (
-          <Card>
-            <CardHeader className="flex items-center justify-between">
-              <CardTitle className="flex items-center gap-2">
-                <BookOpen className="size-4 text-muted" />
-                {readme.data.readme.path}
-              </CardTitle>
-              <Button asChild variant="ghost" size="sm">
-                <Link
-                  to={`${base}/repository/blob${new URLSearchParams({
-                    ref: project.defaultBranch,
-                    path: readme.data.readme.path,
-                  })
-                    .toString()
-                    .replace(/^/, "?")}`}
-                >
-                  View file
-                </Link>
-              </Button>
-            </CardHeader>
-            <CardContent className="max-h-[36rem] overflow-y-auto">
-              <Markdown>{readme.data.readme.content}</Markdown>
-            </CardContent>
-          </Card>
-        ) : null}
-
-        {canReadGit ? (
-          <Card>
-            <CardHeader className="flex items-center justify-between">
-              <CardTitle>Repository</CardTitle>
-              <Badge
-                tone={
-                  project.provisioningState === "ready" ? "green" : "accent"
-                }
-              >
-                {project.provisioningState}
-              </Badge>
-            </CardHeader>
-            <CardContent>
-              {empty ? (
-                <div className="rounded-lg border border-dashed border-line bg-canvas/40 px-5 py-8 text-center">
-                  <GitBranch
-                    className="mx-auto size-5 text-faint"
-                    strokeWidth={1.5}
-                  />
-                  <h3 className="mt-3 text-sm font-semibold">
-                    This repository is empty
-                  </h3>
-                  <p className="mx-auto mt-1 max-w-md text-[13px] leading-6 text-muted">
-                    Open <span className="font-medium text-ink">Clone</span> in
-                    the header, generate a write credential, and push an initial
-                    commit to{" "}
-                    <code className="font-mono text-[11px]">
-                      {project.defaultBranch}
-                    </code>
-                    .
-                  </p>
-                  <Button asChild variant="secondary" className="mt-4">
-                    <Link to={`${base}/repository`}>
-                      <GitBranch className="size-4" />
-                      View repository
-                    </Link>
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <div>
-                    <p className="text-[11px] text-faint">Remote</p>
-                    <div className="mt-1.5 flex items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2">
-                      <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted">
-                        {project.artifactsRemote || "Not provisioned"}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={copyRemote}
-                        className="rounded p-1 text-faint hover:bg-surface hover:text-ink"
-                        aria-label="Copy remote URL"
-                        disabled={!project.artifactsRemote}
-                      >
-                        {copied ? (
-                          <Check className="size-3.5" />
-                        ) : (
-                          <Clipboard className="size-3.5" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button asChild variant="secondary" size="sm">
-                      <Link to={`${base}/repository`}>
-                        <GitBranch className="size-4" />
-                        Browse files
-                      </Link>
-                    </Button>
-                    <Button asChild variant="ghost" size="sm">
-                      <Link to={`${base}/repository/branches`}>
-                        Branches ({project.branches})
-                      </Link>
-                    </Button>
-                    <Button asChild variant="ghost" size="sm">
-                      <Link to={`${base}/repository/compare`}>
-                        <GitCompareArrows className="size-3.5" />
-                        Compare
-                      </Link>
-                    </Button>
-                    <Button asChild variant="ghost" size="sm">
-                      <Link to={`${base}/repository/commits`}>
-                        Commit history
-                      </Link>
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        ) : null}
-      </div>
-
-      <aside className="space-y-5">
         <Card className="overflow-hidden">
-          <CardHeader>
-            <CardTitle>Activity</CardTitle>
+          <CardHeader className="flex items-center justify-between py-3.5">
+            <CardTitle>Recent activity</CardTitle>
+            {activityItems.length > visibleActivity.length ? (
+              <button
+                type="button"
+                onClick={() => setActivityModalOpen(true)}
+                className="min-h-9 rounded-md px-2 text-xs font-medium text-accent hover:bg-accent-soft"
+              >
+                View all ({activityItems.length})
+              </button>
+            ) : null}
           </CardHeader>
           <CardContent className="p-0">
             <ActivityFeed
-              activity={activity.data?.activity ?? []}
-              emptyMessage="Project activity will appear here."
+              activity={visibleActivity}
+              emptyMessage="Project activity appears here"
               showProject={false}
             />
           </CardContent>
         </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Quick actions</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1 p-2">
-            {[
-              ...(canCreateIssue(project.role)
-                ? [
-                    {
-                      to: `${base}/issues/new`,
-                      icon: CircleDot,
-                      label: "New issue",
-                      text: "Capture work or a bug",
-                    },
-                  ]
-                : []),
-              {
-                to: `${base}/boards`,
-                icon: CircleDot,
-                label: "Issue board",
-                text: "Move cards across columns",
-              },
-              ...(canReadGit
-                ? [
-                    {
-                      to: `${base}/repository/branches`,
-                      icon: GitBranch,
-                      label: "Branches",
-                      text: "View, compare, and manage branches",
-                    },
-                  ]
-                : []),
-              {
-                to: `${base}/merge_requests`,
-                icon: GitPullRequest,
-                label: "Merge requests",
-                text: "Review branches and diffs",
-              },
-              {
-                to: `${base}/members`,
-                icon: Users,
-                label: "Members",
-                text: "See owners and access",
-              },
-            ].map((action) => (
-              <Link
-                key={action.label}
-                to={action.to}
-                className="flex items-center gap-2.5 rounded-lg px-3 py-2 transition-colors hover:bg-elevated"
-              >
-                <action.icon
-                  className="size-4 shrink-0 text-faint"
-                  strokeWidth={1.5}
-                />
-                <div className="min-w-0">
-                  <p className="text-[13px] font-medium text-ink">
-                    {action.label}
-                  </p>
-                  <p className="text-xs text-faint">{action.text}</p>
-                </div>
-              </Link>
-            ))}
-          </CardContent>
-        </Card>
       </aside>
+
+      {readme.data?.readme ? (
+        <Dialog open={readmeModalOpen} onOpenChange={setReadmeModalOpen}>
+          <DialogContent className="max-w-4xl">
+            <DialogHeader>
+              <DialogTitle className="font-mono">
+                {readme.data.readme.path}
+              </DialogTitle>
+            </DialogHeader>
+            <Markdown>{readme.data.readme.content}</Markdown>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+
+      <Dialog open={activityModalOpen} onOpenChange={setActivityModalOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Project activity</DialogTitle>
+          </DialogHeader>
+          <div className="overflow-hidden rounded-xl border border-line">
+            <ActivityFeed activity={activityItems} showProject={false} />
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { ChevronRight, Download, FileWarning, Loader2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { EmptyState } from "@/components/EmptyState";
 import { Markdown } from "@/components/Markdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,10 +36,10 @@ export function RepositoryBlobPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-1 font-mono text-[11px] text-muted">
+      <div className="flex flex-wrap items-center gap-1 font-mono text-xs text-muted">
         <Link
           to={`/groups/${groupSlug}/${projectSlug}/repository?ref=${encodeURIComponent(ref)}`}
-          className="rounded px-1.5 py-0.5 hover:bg-canvas hover:text-ink"
+          className="inline-flex min-h-9 items-center rounded-md px-2 hover:bg-elevated hover:text-ink"
         >
           {context.project.name}
         </Link>
@@ -50,13 +51,15 @@ export function RepositoryBlobPage() {
               key={`${segment}-${index}`}
               className="flex items-center gap-1"
             >
-              <ChevronRight className="size-3 text-faint" />
+              <ChevronRight className="size-3.5 text-faint" />
               {isLast ? (
-                <span className="px-1.5 py-0.5 text-ink">{segment}</span>
+                <span className="px-2 py-1 font-medium text-ink">
+                  {segment}
+                </span>
               ) : (
                 <Link
                   to={`/groups/${groupSlug}/${projectSlug}/repository?ref=${encodeURIComponent(ref)}&path=${encodeURIComponent(segmentPath)}`}
-                  className="rounded px-1.5 py-0.5 hover:bg-canvas hover:text-ink"
+                  className="inline-flex min-h-9 items-center rounded-md px-2 hover:bg-elevated hover:text-ink"
                 >
                   {segment}
                 </Link>
@@ -69,47 +72,43 @@ export function RepositoryBlobPage() {
       {blob.isLoading ? (
         <div className="h-80 rounded-xl bg-elevated" />
       ) : blob.error ? (
-        <div className="rounded-xl border border-dashed border-line px-6 py-16 text-center">
-          <FileWarning className="mx-auto size-6 text-faint" />
-          <p className="mt-4 text-sm font-semibold">
-            This file cannot be displayed
-          </p>
-          <p className="mt-1 text-[13px] text-muted">
-            It may be too large for inline viewing, or the path no longer
-            exists.
-          </p>
-          <Button asChild variant="secondary" className="mt-4">
-            <a href={rawUrl}>
-              <Download className="size-4" />
-              Download raw file
-            </a>
-          </Button>
-        </div>
+        <EmptyState
+          icon={FileWarning}
+          title="This file cannot be displayed"
+          description="It may be too large for inline viewing, or the path no longer exists."
+          action={
+            <Button asChild variant="secondary">
+              <a href={rawUrl}>
+                <Download className="size-4" strokeWidth={1.5} />
+                Download raw file
+              </a>
+            </Button>
+          }
+        />
       ) : blob.data ? (
         <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-[12px] font-medium text-ink">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3">
+            <div className="flex items-center gap-2.5">
+              <span className="font-mono text-sm font-medium text-ink">
                 {segments.at(-1)}
               </span>
               <Badge tone="outline">{formatBytes(blob.data.size)}</Badge>
-              <span className="hidden font-mono text-[10px] text-faint sm:inline">
+              <span className="hidden font-mono text-xs text-faint sm:inline">
                 {blob.data.mode}
               </span>
             </div>
             <div className="flex items-center gap-1.5">
               {isMarkdown ? (
                 <Button
-                  variant="ghost"
-                  size="sm"
+                  variant="secondary"
                   onClick={() => setPreview((value) => !value)}
                 >
                   {preview ? "View source" : "Preview"}
                 </Button>
               ) : null}
-              <Button asChild variant="ghost" size="sm">
+              <Button asChild variant="ghost">
                 <a href={rawUrl}>
-                  <Download className="size-3.5" />
+                  <Download className="size-4" strokeWidth={1.5} />
                   Raw
                 </a>
               </Button>
@@ -118,24 +117,27 @@ export function RepositoryBlobPage() {
 
           {blob.data.binary ? (
             <div className="px-6 py-14 text-center">
-              <FileWarning className="mx-auto size-6 text-faint" />
-              <p className="mt-3 text-sm font-medium">Binary file</p>
-              <p className="mt-1 text-[12px] text-muted">
+              <FileWarning
+                className="mx-auto size-6 text-faint"
+                strokeWidth={1.5}
+              />
+              <p className="mt-3 text-sm font-medium text-ink">Binary file</p>
+              <p className="mt-1 text-xs text-muted">
                 {blob.data.mime} · {formatBytes(blob.data.size)}
               </p>
               <Button asChild variant="secondary" className="mt-4">
                 <a href={rawUrl}>
-                  <Download className="size-4" />
+                  <Download className="size-4" strokeWidth={1.5} />
                   Download
                 </a>
               </Button>
             </div>
           ) : preview && isMarkdown ? (
-            <div className="px-6 py-6">
+            <div className="max-h-[70vh] overflow-y-auto px-6 py-6">
               <Markdown>{blob.data.text || ""}</Markdown>
             </div>
           ) : (
-            <div className="code-view max-h-[70vh]">
+            <div className="code-view max-h-[68vh] rounded-none border-0">
               <table>
                 <tbody>
                   {(blob.data.text || "").split("\n").map((line, index) => (
@@ -149,14 +151,14 @@ export function RepositoryBlobPage() {
             </div>
           )}
 
-          <div className="flex items-center justify-between border-t border-line bg-canvas/40 px-4 py-2 font-mono text-[10px] text-faint">
+          <div className="flex items-center justify-between border-t border-line bg-canvas/50 px-5 py-2.5 font-mono text-xs text-faint">
             <span>{blob.data.sha.slice(0, 12)}</span>
             <span>{blob.data.mime}</span>
           </div>
         </div>
       ) : (
         <div className="flex items-center justify-center py-20 text-muted">
-          <Loader2 className="size-4 animate-spin" />
+          <Loader2 className="size-5 animate-spin" />
         </div>
       )}
     </div>

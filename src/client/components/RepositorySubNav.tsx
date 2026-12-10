@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 function navClass({ isActive }: { isActive: boolean }) {
   return cn(
-    "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium transition-colors",
+    "inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3.5 text-[13px] font-medium transition-colors",
     isActive ? "bg-surface text-ink shadow-card" : "text-muted hover:text-ink"
   );
 }
@@ -30,16 +30,19 @@ export function RepositorySubNav({
   const refQuery = currentRef ? `?ref=${encodeURIComponent(currentRef)}` : "";
 
   return (
-    <div className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-line bg-elevated p-0.5">
+    <nav
+      aria-label="Repository navigation"
+      className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-line bg-elevated p-1"
+    >
       <NavLink to={`${base}/repository${refQuery}`} end className={navClass}>
-        <Folder className="size-3.5" strokeWidth={1.5} />
+        <Folder className="size-4" strokeWidth={1.5} />
         Files
       </NavLink>
       <NavLink to={`${base}/repository/branches`} className={navClass}>
-        <GitBranch className="size-3.5" strokeWidth={1.5} />
+        <GitBranch className="size-4" strokeWidth={1.5} />
         Branches
         {typeof branchCount === "number" ? (
-          <span className="font-mono text-[11px] tabular-nums text-faint">
+          <span className="font-mono text-xs tabular-nums text-faint">
             {branchCount}
           </span>
         ) : null}
@@ -48,17 +51,17 @@ export function RepositorySubNav({
         to={`${base}/repository/commits${refQuery}`}
         className={navClass}
       >
-        <GitCommit className="size-3.5" strokeWidth={1.5} />
+        <GitCommit className="size-4" strokeWidth={1.5} />
         Commits
       </NavLink>
       <NavLink to={`${base}/repository/compare`} className={navClass}>
-        <GitCompareArrows className="size-3.5" strokeWidth={1.5} />
+        <GitCompareArrows className="size-4" strokeWidth={1.5} />
         Compare
       </NavLink>
       <NavLink to={`${base}/releases?tab=tags`} className={navClass}>
-        <Tag className="size-3.5" strokeWidth={1.5} />
+        <Tag className="size-4" strokeWidth={1.5} />
         Tags
       </NavLink>
-    </div>
+    </nav>
   );
 }

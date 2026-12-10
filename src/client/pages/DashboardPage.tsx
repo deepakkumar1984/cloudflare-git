@@ -4,28 +4,40 @@ import {
   FolderGit2,
   GitPullRequest,
   Plus,
-  UserRound,
   Users,
 } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ActivityFeed } from "@/components/ActivityFeed";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/EmptyState";
+import { ErrorState, ListSkeleton } from "@/components/FeedbackState";
+import { PageHeader } from "@/components/PageHeader";
+import {
+  NewGroupDialog,
+  NewProjectDialog,
+} from "@/components/QuickCreateDialogs";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useDashboard, useMe } from "@/lib/queries";
-import { relativeTime } from "@/lib/utils";
+import { cn, relativeTime } from "@/lib/utils";
 
-function EmptyLine({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="rounded-xl border border-dashed border-line px-4 py-8 text-center text-[13px] text-muted">
-      {children}
-    </div>
-  );
-}
+type WorkTab = "all" | "issues" | "reviews";
 
 export function DashboardPage() {
   const me = useMe();
   const dashboard = useDashboard();
+  const [workTab, setWorkTab] = useState<WorkTab>("all");
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [newGroupOpen, setNewGroupOpen] = useState(false);
+  const [activityModalOpen, setActivityModalOpen] = useState(false);
+  const [workModalOpen, setWorkModalOpen] = useState(false);
+
   const data = dashboard.data;
   const groups = me.data?.groups ?? [];
   const personal = groups.find((group) => group.personal);
@@ -34,255 +46,386 @@ export function DashboardPage() {
   const reviews = data?.reviewRequests ?? [];
   const activity = data?.activity ?? [];
 
+  const allWork = [
+    ...assigned.map((issue) => ({
+      kind: "issue" as const,
+      key: `issue-${issue.groupSlug}-${issue.projectSlug}-${issue.iid}`,
+      to: `/groups/${issue.groupSlug}/${issue.projectSlug}/issues/${issue.iid}`,
+      title: issue.title,
+      meta: `${issue.groupSlug}/${issue.projectSlug}#${issue.iid}`,
+      updatedAt: issue.updatedAt,
+    })),
+    ...reviews.map((mr) => ({
+      kind: "review" as const,
+      key: `mr-${mr.groupSlug}-${mr.projectSlug}-${mr.iid}`,
+      to: `/groups/${mr.groupSlug}/${mr.projectSlug}/merge_requests/${mr.iid}`,
+      title: mr.title,
+      meta: `Review · ${mr.groupSlug}/${mr.projectSlug}!${mr.iid}`,
+      updatedAt: mr.updatedAt,
+    })),
+  ];
+
+  const filteredWork =
+    workTab === "issues"
+      ? allWork.filter((item) => item.kind === "issue")
+      : workTab === "reviews"
+        ? allWork.filter((item) => item.kind === "review")
+        : allWork;
+
+  const visibleWork = filteredWork.slice(0, 5);
+  const visibleProjects = recentProjects.slice(0, 4);
+  const visibleActivity = activity.slice(0, 6);
+
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-medium tracking-[-0.015em] text-ink">
-            Dashboard
-          </h1>
-          <p className="mt-1 text-[13px] text-muted">
-            Assigned work, review requests, and recent activity
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {personal ? (
-            <Button asChild variant="secondary" size="sm">
-              <Link to={`/groups/${personal.slug}/projects/new`}>
-                <Plus className="size-4" strokeWidth={1.5} />
-                New project
-              </Link>
-            </Button>
-          ) : null}
-          <Button asChild variant="primary" size="sm">
-            <Link to="/groups/new">
+      <PageHeader
+        title="Dashboard"
+        description="Your open work, pending reviews, and recent project updates"
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => setNewGroupOpen(true)}>
               <Users className="size-4" strokeWidth={1.5} />
               New group
-            </Link>
-          </Button>
-        </div>
-      </header>
+            </Button>
+            {groups.length > 0 ? (
+              <Button variant="primary" onClick={() => setNewProjectOpen(true)}>
+                <Plus className="size-4" strokeWidth={1.5} />
+                New project
+              </Button>
+            ) : null}
+          </>
+        }
+      />
 
-      <section className="grid grid-cols-2 divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-card sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-        {[
-          { label: "Assigned issues", value: assigned.length },
-          { label: "Review requests", value: reviews.length },
-          { label: "Recent projects", value: recentProjects.length },
-          { label: "Groups", value: groups.length },
-        ].map((stat) => (
-          <div key={stat.label} className="px-5 py-4">
-            <p className="text-xs text-muted">{stat.label}</p>
-            <p className="mt-2 text-[28px] font-medium leading-none tabular-nums tracking-[-0.02em] text-ink">
-              {stat.value}
-            </p>
-          </div>
-        ))}
-      </section>
-
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(320px,0.8fr)]">
-        <div className="space-y-6">
-          <section>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-medium text-ink">My work</h2>
-              <span className="font-mono text-xs tabular-nums text-faint">
-                {assigned.length + reviews.length} open
-              </span>
-            </div>
-            <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
-              {assigned.length === 0 && reviews.length === 0 ? (
-                <div className="px-5 py-10 text-center">
-                  <p className="text-sm font-medium text-ink">
-                    Nothing assigned
+      {dashboard.error ? (
+        <ErrorState
+          title="Could not load dashboard"
+          description="Check your connection and try again."
+          onRetry={() => void dashboard.refetch()}
+        />
+      ) : (
+        <>
+          <section
+            aria-label="Summary"
+            className="grid grid-cols-2 divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-card sm:grid-cols-4 sm:divide-x sm:divide-y-0"
+          >
+            {[
+              {
+                label: "Assigned issues",
+                value: assigned.length,
+                onClick: () => setWorkTab("issues"),
+              },
+              {
+                label: "Review requests",
+                value: reviews.length,
+                onClick: () => setWorkTab("reviews"),
+              },
+              {
+                label: "Recent projects",
+                value: recentProjects.length,
+                to: "/groups",
+              },
+              {
+                label: "Groups",
+                value: groups.length,
+                to: "/groups",
+              },
+            ].map((stat) => {
+              const inner = (
+                <>
+                  <p className="text-xs font-medium text-muted">{stat.label}</p>
+                  <p className="mt-2 text-3xl font-medium leading-none tabular-nums tracking-[-0.02em] text-ink">
+                    {dashboard.isLoading ? "—" : stat.value}
                   </p>
-                  <p className="mt-1 text-[13px] text-muted">
-                    Issues and review requests assigned to you appear here
-                  </p>
-                </div>
-              ) : (
-                <div className="divide-y divide-line">
-                  {assigned.map((issue) => (
-                    <Link
-                      key={`issue-${issue.groupSlug}-${issue.projectSlug}-${issue.iid}`}
-                      to={`/groups/${issue.groupSlug}/${issue.projectSlug}/issues/${issue.iid}`}
-                      className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-elevated/60"
-                    >
-                      <CircleDot
-                        className="size-4 shrink-0 text-accent"
-                        strokeWidth={1.5}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-ink">
-                          {issue.title}
-                        </p>
-                        <p className="mt-0.5 truncate font-mono text-xs tabular-nums text-faint">
-                          {issue.groupSlug}/{issue.projectSlug}#{issue.iid}
-                        </p>
-                      </div>
-                      <span className="hidden shrink-0 text-xs tabular-nums text-faint sm:block">
-                        {relativeTime(issue.updatedAt)}
-                      </span>
-                      <ArrowUpRight
-                        className="size-4 shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100"
-                        strokeWidth={1.5}
-                      />
-                    </Link>
-                  ))}
-                  {reviews.map((mr) => (
-                    <Link
-                      key={`mr-${mr.groupSlug}-${mr.projectSlug}-${mr.iid}`}
-                      to={`/groups/${mr.groupSlug}/${mr.projectSlug}/merge_requests/${mr.iid}`}
-                      className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-elevated/60"
-                    >
-                      <GitPullRequest
-                        className="size-4 shrink-0 text-blue"
-                        strokeWidth={1.5}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-ink">
-                          {mr.title}
-                        </p>
-                        <p className="mt-0.5 truncate font-mono text-xs tabular-nums text-faint">
-                          Review · {mr.groupSlug}/{mr.projectSlug}!{mr.iid}
-                        </p>
-                      </div>
-                      <span className="hidden shrink-0 text-xs tabular-nums text-faint sm:block">
-                        {relativeTime(mr.updatedAt)}
-                      </span>
-                      <ArrowUpRight
-                        className="size-4 shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100"
-                        strokeWidth={1.5}
-                      />
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </div>
-          </section>
-
-          <section>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-medium text-ink">Recent projects</h2>
-              <Link
-                to="/groups"
-                className="text-xs font-medium text-accent hover:underline"
-              >
-                Browse groups
-              </Link>
-            </div>
-            {dashboard.isLoading ? (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {[1, 2, 3, 4].map((key) => (
-                  <div key={key} className="h-28 rounded-xl bg-elevated" />
-                ))}
-              </div>
-            ) : recentProjects.length === 0 ? (
-              <EmptyLine>
-                No projects yet.{" "}
-                {personal ? (
+                </>
+              );
+              if (stat.to) {
+                return (
                   <Link
-                    to={`/groups/${personal.slug}/projects/new`}
-                    className="font-medium text-accent hover:underline"
+                    key={stat.label}
+                    to={stat.to}
+                    className="block px-6 py-5 transition-colors hover:bg-elevated/50"
                   >
-                    Create your first project
+                    {inner}
                   </Link>
-                ) : null}
-              </EmptyLine>
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {recentProjects.map((project) => (
-                  <Link
-                    key={`${project.groupSlug}/${project.slug}`}
-                    to={`/groups/${project.groupSlug}/${project.slug}`}
-                    className="group flex flex-col rounded-xl border border-line bg-surface p-4 shadow-card transition-colors hover:border-line-strong"
-                  >
-                    <div className="flex items-center gap-2">
-                      <FolderGit2
-                        className="size-4 shrink-0 text-faint"
-                        strokeWidth={1.5}
-                      />
-                      <p className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
-                        {project.name}
-                      </p>
-                      <ArrowUpRight
-                        className="size-4 shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100"
-                        strokeWidth={1.5}
-                      />
-                    </div>
-                    <p className="mt-1 truncate font-mono text-xs text-faint">
-                      {project.groupSlug}/{project.slug}
-                    </p>
-                    <p className="mt-2 line-clamp-2 min-h-10 text-[13px] leading-5 text-muted">
-                      {project.description || "No description"}
-                    </p>
-                    <p className="mt-3 text-xs tabular-nums text-faint">
-                      Updated {relativeTime(project.updatedAt)}
-                    </p>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
-
-        <aside className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>Activity</CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              <ActivityFeed
-                activity={activity}
-                emptyMessage="Activity across your projects appears here"
-              />
-            </CardContent>
-          </Card>
-
-          <Card className="overflow-hidden">
-            <CardHeader>
-              <CardTitle>Your groups</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-0.5 p-2">
-              {groups.slice(0, 6).map((group) => (
-                <Link
-                  key={group.id}
-                  to={`/groups/${group.slug}`}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 transition-colors hover:bg-elevated"
+                );
+              }
+              return (
+                <button
+                  key={stat.label}
+                  type="button"
+                  onClick={stat.onClick}
+                  className="block w-full px-6 py-5 text-left transition-colors hover:bg-elevated/50"
                 >
-                  {group.personal ? (
-                    <UserRound
-                      className="size-4 shrink-0 text-faint"
-                      strokeWidth={1.5}
-                    />
-                  ) : (
-                    <Users
-                      className="size-4 shrink-0 text-faint"
-                      strokeWidth={1.5}
-                    />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-medium text-ink">
-                      {group.name}
+                  {inner}
+                </button>
+              );
+            })}
+          </section>
+
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1.55fr)_minmax(340px,0.85fr)]">
+            <div className="min-w-0 space-y-6">
+              <Card className="overflow-hidden">
+                <CardHeader className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div className="flex items-center gap-2.5">
+                    <CardTitle>My work</CardTitle>
+                    <span className="font-mono text-xs tabular-nums text-faint">
+                      {filteredWork.length}
+                    </span>
+                  </div>
+                  <div className="inline-flex rounded-lg border border-line bg-elevated p-0.5">
+                    {(
+                      [
+                        ["all", "All"],
+                        ["issues", "Issues"],
+                        ["reviews", "Reviews"],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setWorkTab(value)}
+                        className={cn(
+                          "min-h-9 rounded-md px-3 text-xs font-medium transition-colors",
+                          workTab === value
+                            ? "bg-surface text-ink shadow-card"
+                            : "text-muted hover:text-ink"
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </CardHeader>
+
+                {dashboard.isLoading ? (
+                  <div className="divide-y divide-line">
+                    {[1, 2, 3].map((key) => (
+                      <div key={key} className="px-6 py-4">
+                        <div className="h-4 w-64 rounded bg-elevated" />
+                        <div className="mt-2 h-3 w-40 rounded bg-elevated" />
+                      </div>
+                    ))}
+                  </div>
+                ) : visibleWork.length === 0 ? (
+                  <div className="px-6 py-10 text-center">
+                    <p className="text-sm font-medium text-ink">
+                      All caught up
                     </p>
-                    <p className="truncate font-mono text-xs text-faint">
-                      {group.slug}
+                    <p className="mt-1 text-[13px] text-muted">
+                      {workTab === "issues"
+                        ? "No open issues are assigned to you"
+                        : workTab === "reviews"
+                          ? "No merge requests are waiting for your review"
+                          : "Assigned issues and review requests appear here"}
                     </p>
                   </div>
-                  {group.role ? (
-                    <Badge tone={group.role === "owner" ? "accent" : "neutral"}>
-                      {group.role}
-                    </Badge>
+                ) : (
+                  <>
+                    <div className="divide-y divide-line">
+                      {visibleWork.map((item) => (
+                        <Link
+                          key={item.key}
+                          to={item.to}
+                          className="group flex min-h-14 items-center gap-3 px-6 py-3 transition-colors hover:bg-elevated/60"
+                        >
+                          {item.kind === "issue" ? (
+                            <CircleDot
+                              className="size-4 shrink-0 text-accent"
+                              strokeWidth={1.5}
+                            />
+                          ) : (
+                            <GitPullRequest
+                              className="size-4 shrink-0 text-blue"
+                              strokeWidth={1.5}
+                            />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium text-ink">
+                              {item.title}
+                            </p>
+                            <p className="mt-0.5 truncate font-mono text-xs tabular-nums text-faint">
+                              {item.meta}
+                            </p>
+                          </div>
+                          <span className="hidden shrink-0 text-xs tabular-nums text-faint sm:block">
+                            {relativeTime(item.updatedAt)}
+                          </span>
+                          <ArrowUpRight
+                            className="size-4 shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100"
+                            strokeWidth={1.5}
+                          />
+                        </Link>
+                      ))}
+                    </div>
+                    {filteredWork.length > visibleWork.length ? (
+                      <div className="border-t border-line bg-canvas/50 px-6 py-2">
+                        <Button
+                          variant="ghost"
+                          className="w-full"
+                          onClick={() => setWorkModalOpen(true)}
+                        >
+                          Show all {filteredWork.length} items
+                        </Button>
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </Card>
+
+              <section>
+                <div className="mb-3 flex items-center justify-between">
+                  <h2 className="text-[15px] font-medium text-ink">
+                    Recent projects
+                  </h2>
+                  <Link
+                    to="/groups"
+                    className="inline-flex min-h-11 items-center text-[13px] font-medium text-accent hover:underline"
+                  >
+                    All groups
+                  </Link>
+                </div>
+
+                {dashboard.isLoading ? (
+                  <ListSkeleton rows={2} />
+                ) : visibleProjects.length === 0 ? (
+                  <EmptyState
+                    icon={FolderGit2}
+                    title="No projects yet"
+                    description="Create a project to host code, track issues, and review changes."
+                    action={
+                      personal ? (
+                        <Button
+                          variant="primary"
+                          onClick={() => setNewProjectOpen(true)}
+                        >
+                          <Plus className="size-4" strokeWidth={1.5} />
+                          Create your first project
+                        </Button>
+                      ) : null
+                    }
+                  />
+                ) : (
+                  <div className="grid gap-3.5 sm:grid-cols-2">
+                    {visibleProjects.map((project) => (
+                      <Link
+                        key={`${project.groupSlug}/${project.slug}`}
+                        to={`/groups/${project.groupSlug}/${project.slug}`}
+                        className="group flex flex-col rounded-xl border border-line bg-surface p-4 shadow-card transition-colors hover:border-line-strong"
+                      >
+                        <div className="flex items-center gap-2">
+                          <FolderGit2
+                            className="size-4 shrink-0 text-faint"
+                            strokeWidth={1.5}
+                          />
+                          <p className="min-w-0 flex-1 truncate text-sm font-medium text-ink group-hover:text-accent">
+                            {project.name}
+                          </p>
+                          <ArrowUpRight
+                            className="size-4 shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100"
+                            strokeWidth={1.5}
+                          />
+                        </div>
+                        <p className="mt-1 truncate font-mono text-xs text-faint">
+                          {project.groupSlug}/{project.slug}
+                        </p>
+                        <p className="mt-2 line-clamp-2 text-[13px] leading-5 text-muted">
+                          {project.description || "No description"}
+                        </p>
+                        <p className="mt-auto pt-2.5 text-xs tabular-nums text-faint">
+                          Updated {relativeTime(project.updatedAt)}
+                        </p>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+
+            <aside className="min-w-0">
+              <Card className="overflow-hidden">
+                <CardHeader className="flex items-center justify-between py-3.5">
+                  <CardTitle>Recent activity</CardTitle>
+                  {activity.length > visibleActivity.length ? (
+                    <button
+                      type="button"
+                      onClick={() => setActivityModalOpen(true)}
+                      className="min-h-9 rounded-md px-2 text-xs font-medium text-accent hover:bg-accent-soft"
+                    >
+                      View all ({activity.length})
+                    </button>
                   ) : null}
-                </Link>
-              ))}
-              {groups.length === 0 ? (
-                <p className="px-3 py-6 text-center text-[13px] text-muted">
-                  No groups yet
-                </p>
-              ) : null}
-            </CardContent>
-          </Card>
-        </aside>
-      </div>
+                </CardHeader>
+                <CardContent className="p-0">
+                  <ActivityFeed
+                    activity={visibleActivity}
+                    emptyMessage="Activity across your projects appears here"
+                  />
+                </CardContent>
+              </Card>
+            </aside>
+          </div>
+        </>
+      )}
+
+      <NewGroupDialog open={newGroupOpen} onOpenChange={setNewGroupOpen} />
+      <NewProjectDialog
+        open={newProjectOpen}
+        onOpenChange={setNewProjectOpen}
+        defaultGroupSlug={personal?.slug}
+      />
+
+      <Dialog open={workModalOpen} onOpenChange={setWorkModalOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>All assigned work ({filteredWork.length})</DialogTitle>
+          </DialogHeader>
+          <div className="divide-y divide-line overflow-hidden rounded-xl border border-line">
+            {filteredWork.map((item) => (
+              <Link
+                key={item.key}
+                to={item.to}
+                onClick={() => setWorkModalOpen(false)}
+                className="flex min-h-14 items-center gap-3 px-4 py-3 transition-colors hover:bg-elevated/60"
+              >
+                {item.kind === "issue" ? (
+                  <CircleDot
+                    className="size-4 shrink-0 text-accent"
+                    strokeWidth={1.5}
+                  />
+                ) : (
+                  <GitPullRequest
+                    className="size-4 shrink-0 text-blue"
+                    strokeWidth={1.5}
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-ink">
+                    {item.title}
+                  </p>
+                  <p className="mt-0.5 truncate font-mono text-xs text-faint">
+                    {item.meta}
+                  </p>
+                </div>
+                <span className="shrink-0 text-xs tabular-nums text-faint">
+                  {relativeTime(item.updatedAt)}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={activityModalOpen} onOpenChange={setActivityModalOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Recent activity</DialogTitle>
+          </DialogHeader>
+          <div className="overflow-hidden rounded-xl border border-line">
+            <ActivityFeed activity={activity} />
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

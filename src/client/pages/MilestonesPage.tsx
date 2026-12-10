@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowLeft,
   Calendar,
   CircleDot,
   Loader2,
@@ -10,6 +11,10 @@ import {
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
+import { useConfirm } from "@/components/ConfirmDialog";
+import { EmptyState } from "@/components/EmptyState";
+import { ErrorState } from "@/components/FeedbackState";
+import { PageHeader } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,13 +27,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { useConfirm } from "@/components/ConfirmDialog";
 import { api, errorMessage } from "@/lib/api";
 import { useMilestones } from "@/lib/queries";
 import type { ProjectMilestone } from "@/lib/types";
 import { canManageMilestones } from "@shared/permissions";
-import { shortDate } from "@/lib/utils";
+import { formatWorkState, shortDate } from "@/lib/utils";
 import { useProjectContext } from "./ProjectLayout";
 
 export function MilestonesPage() {
@@ -108,37 +113,54 @@ export function MilestonesPage() {
   });
 
   return (
-    <div className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-base font-semibold tracking-tight">
-          <Link to={`${base}/issues`} className="text-muted hover:text-ink">
+    <div className="space-y-5">
+      <PageHeader
+        breadcrumb={
+          <Link
+            to={`${base}/issues`}
+            className="inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-muted hover:text-ink"
+          >
+            <ArrowLeft className="size-3.5" strokeWidth={1.5} />
             Issues
           </Link>
-          <span className="mx-1.5 text-faint">/</span>
-          Milestones
-        </h1>
-        {canManage ? (
-          <Button variant="primary" onClick={openCreate}>
-            <Plus className="size-4" />
-            New milestone
-          </Button>
-        ) : null}
-      </header>
+        }
+        title="Milestones"
+        meta={`${milestones.data?.milestones.length ?? 0} total`}
+        actions={
+          canManage ? (
+            <Button variant="primary" onClick={openCreate}>
+              <Plus className="size-4" strokeWidth={1.5} />
+              New milestone
+            </Button>
+          ) : null
+        }
+      />
 
       {milestones.isLoading ? (
         <div className="grid gap-4 md:grid-cols-2">
           {[1, 2].map((key) => (
-            <div key={key} className="h-40 rounded-xl bg-elevated" />
+            <div key={key} className="h-44 rounded-xl bg-elevated" />
           ))}
         </div>
+      ) : milestones.error ? (
+        <ErrorState
+          title="Could not load milestones"
+          onRetry={() => void milestones.refetch()}
+        />
       ) : (milestones.data?.milestones.length ?? 0) === 0 ? (
-        <div className="rounded-xl border border-dashed border-line px-6 py-16 text-center">
-          <CircleDot className="mx-auto size-6 text-faint" />
-          <p className="mt-3 text-sm font-medium">No milestones yet</p>
-          <p className="mt-1 text-[13px] text-muted">
-            Milestones give issues a shared target date.
-          </p>
-        </div>
+        <EmptyState
+          icon={CircleDot}
+          title="No milestones yet"
+          description="Milestones group issues around a shared target release date."
+          action={
+            canManage ? (
+              <Button variant="primary" onClick={openCreate}>
+                <Plus className="size-4" strokeWidth={1.5} />
+                New milestone
+              </Button>
+            ) : null
+          }
+        />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {milestones.data?.milestones.map((milestone) => {
@@ -148,12 +170,12 @@ export function MilestonesPage() {
             return (
               <div
                 key={milestone.id}
-                className="rounded-xl border border-line bg-surface p-5 shadow-card"
+                className="rounded-xl border border-line bg-surface p-6 shadow-card"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-[15px] font-semibold">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base font-medium text-ink">
                         {milestone.title}
                       </h2>
                       <Badge
@@ -161,28 +183,28 @@ export function MilestonesPage() {
                           milestone.state === "active" ? "green" : "neutral"
                         }
                       >
-                        {milestone.state}
+                        {formatWorkState(milestone.state)}
                       </Badge>
                     </div>
                     {milestone.description ? (
-                      <p className="mt-1 line-clamp-2 text-[12px] leading-5 text-muted">
+                      <p className="mt-1.5 line-clamp-2 text-[13px] leading-5 text-muted">
                         {milestone.description}
                       </p>
                     ) : null}
                   </div>
                   {canManage ? (
-                    <div className="flex items-center gap-1">
+                    <div className="flex shrink-0 items-center gap-1">
                       <Button
                         variant="ghost"
-                        size="icon-sm"
+                        size="icon"
                         onClick={() => openEdit(milestone)}
                         aria-label={`Edit ${milestone.title}`}
                       >
-                        <Pencil className="size-3.5" />
+                        <Pencil className="size-4" strokeWidth={1.5} />
                       </Button>
                       <Button
                         variant="ghost"
-                        size="icon-sm"
+                        size="icon"
                         onClick={() => {
                           void confirm({
                             title: `Delete ${milestone.title}?`,
@@ -196,21 +218,23 @@ export function MilestonesPage() {
                         }}
                         aria-label={`Delete ${milestone.title}`}
                       >
-                        <Trash2 className="size-3.5" />
+                        <Trash2 className="size-4" strokeWidth={1.5} />
                       </Button>
                     </div>
                   ) : null}
                 </div>
 
                 <div className="mt-4">
-                  <div className="flex items-center justify-between text-[10px] text-faint">
-                    <span>
+                  <div className="flex items-center justify-between text-xs text-muted">
+                    <span className="tabular-nums">
                       {milestone.stats.closed}/{milestone.stats.total} issues
                       closed
                     </span>
-                    <span>{Math.round(progress)}%</span>
+                    <span className="font-mono tabular-nums">
+                      {Math.round(progress)}%
+                    </span>
                   </div>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-canvas">
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-canvas">
                     <div
                       className="h-full rounded-full bg-green transition-[width]"
                       style={{ width: `${progress}%` }}
@@ -218,15 +242,17 @@ export function MilestonesPage() {
                   </div>
                 </div>
 
-                <div className="mt-4 flex items-center gap-3 border-t border-line pt-3 text-[11px] text-faint">
+                <div className="mt-4 flex items-center gap-3 border-t border-line pt-3.5 text-xs text-faint">
                   <span className="flex items-center gap-1.5">
-                    <Calendar className="size-3" />
+                    <Calendar className="size-3.5" strokeWidth={1.5} />
                     {milestone.dueDate
                       ? shortDate(milestone.dueDate)
                       : "No due date"}
                   </span>
                   <span>·</span>
-                  <span>{milestone.stats.open} open</span>
+                  <span className="tabular-nums">
+                    {milestone.stats.open} open
+                  </span>
                 </div>
               </div>
             );
@@ -241,7 +267,7 @@ export function MilestonesPage() {
               {editing ? "Edit milestone" : "New milestone"}
             </DialogTitle>
             <DialogDescription>
-              Issues can be assigned to one milestone at a time.
+              Issues can be assigned to one milestone at a time
             </DialogDescription>
           </DialogHeader>
           <form
@@ -284,17 +310,16 @@ export function MilestonesPage() {
               {editing ? (
                 <div className="space-y-1.5">
                   <Label htmlFor="milestone-state">State</Label>
-                  <select
+                  <Select
                     id="milestone-state"
                     value={state}
                     onChange={(event) =>
                       setState(event.target.value as "active" | "closed")
                     }
-                    className="h-9 w-full rounded-md border border-line bg-surface px-3 text-sm"
                   >
                     <option value="active">Active</option>
                     <option value="closed">Closed</option>
-                  </select>
+                  </Select>
                 </div>
               ) : null}
             </div>

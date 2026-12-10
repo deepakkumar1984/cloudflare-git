@@ -9,7 +9,10 @@ import {
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { ErrorState } from "@/components/FeedbackState";
+import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -58,73 +61,71 @@ export function NewProjectPage() {
   }
 
   if (isLoading) {
-    return (
-      <div className="mx-auto w-full max-w-3xl">
-        <div className="h-72 rounded-xl bg-elevated" />
-      </div>
-    );
+    return <div className="h-72 rounded-xl bg-elevated" />;
   }
 
   if (error || !data) {
     return (
-      <div className="rounded-xl border border-dashed border-line px-6 py-20 text-center">
-        <p className="text-sm font-semibold">Group not found</p>
-        <Button asChild variant="secondary" className="mt-4">
-          <Link to="/groups">Back to groups</Link>
-        </Button>
-      </div>
+      <ErrorState
+        title="Group not found"
+        action={
+          <Button asChild variant="secondary">
+            <Link to="/groups">Back to groups</Link>
+          </Button>
+        }
+      />
     );
   }
 
   const { group } = data;
   if (!group.canCreateProject) {
     return (
-      <div className="rounded-xl border border-dashed border-line px-6 py-20 text-center">
-        <Lock className="mx-auto size-6 text-faint" />
-        <p className="mt-4 text-sm font-semibold">
-          You cannot create projects here
-        </p>
-        <p className="mt-1 text-[13px] text-muted">
-          Ask a group owner or maintainer for access.
-        </p>
-        <Button asChild variant="secondary" className="mt-4">
-          <Link to={`/groups/${groupSlug}`}>Back to group</Link>
-        </Button>
-      </div>
+      <ErrorState
+        title="You cannot create projects here"
+        description="Ask a group owner or maintainer for access."
+        action={
+          <Button asChild variant="secondary">
+            <Link to={`/groups/${groupSlug}`}>Back to group</Link>
+          </Button>
+        }
+      />
     );
   }
 
   const internalAllowed = group.visibility === "internal";
 
   return (
-    <div className="mx-auto w-full max-w-3xl">
-      <Link
-        to={`/groups/${groupSlug}`}
-        className="mb-5 inline-flex items-center gap-1.5 text-xs font-medium text-muted transition-colors hover:text-ink"
-      >
-        <ArrowLeft className="size-3.5" strokeWidth={1.5} />
-        {group.name}
-      </Link>
-
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-baseline gap-2.5">
-          <h1 className="text-xl font-medium tracking-[-0.015em] text-ink">
-            New project
-          </h1>
-          <span className="font-mono text-xs text-faint">{group.slug}</span>
-        </div>
-        <Button asChild variant="ghost" size="sm">
-          <Link to={`/groups/${groupSlug}/projects/import`}>
-            <GitFork className="size-4" strokeWidth={1.5} />
-            Import instead
+    <div className="space-y-6">
+      <PageHeader
+        breadcrumb={
+          <Link
+            to={`/groups/${groupSlug}`}
+            className="inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-muted transition-colors hover:text-ink"
+          >
+            <ArrowLeft className="size-3.5" strokeWidth={1.5} />
+            {group.name}
           </Link>
-        </Button>
-      </div>
+        }
+        title="New project"
+        meta={group.slug}
+        description="Create a blank repository with issues, boards, and merge requests"
+        actions={
+          <Button asChild variant="secondary">
+            <Link to={`/groups/${groupSlug}/projects/import`}>
+              <GitFork className="size-4" strokeWidth={1.5} />
+              Import instead
+            </Link>
+          </Button>
+        }
+      />
 
-      <form onSubmit={submit} className="space-y-7">
-        <div className="rounded-xl border border-line bg-surface p-5 shadow-card sm:p-6">
-          <div className="grid gap-5 sm:grid-cols-2">
-            <div className="space-y-1.5 sm:col-span-2">
+      <form
+        onSubmit={submit}
+        className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.85fr)]"
+      >
+        <Card className="h-fit">
+          <CardContent className="space-y-5">
+            <div className="space-y-1.5">
               <Label htmlFor="project-name">Project name</Label>
               <Input
                 id="project-name"
@@ -141,39 +142,44 @@ export function NewProjectPage() {
               />
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="project-slug">Project path</Label>
-              <Input
-                id="project-slug"
-                required
-                value={slug}
-                onChange={(event) => {
-                  setSlugTouched(true);
-                  setSlug(slugPreview(event.target.value));
-                }}
-                className="font-mono text-[13px]"
-                pattern="[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-              />
-              <p className="font-mono text-[10px] text-faint">
-                {group.slug}/{slug || "project"}
-              </p>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="default-branch">Default branch</Label>
-              <div className="relative">
-                <GitBranch className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="project-slug">URL path</Label>
                 <Input
-                  id="default-branch"
+                  id="project-slug"
                   required
-                  value={defaultBranch}
-                  onChange={(event) => setDefaultBranch(event.target.value)}
-                  className="pl-8 font-mono text-[13px]"
+                  value={slug}
+                  onChange={(event) => {
+                    setSlugTouched(true);
+                    setSlug(slugPreview(event.target.value));
+                  }}
+                  className="font-mono text-sm"
+                  pattern="[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
                 />
+                <p className="font-mono text-xs text-faint">
+                  {group.slug}/{slug || "project"}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="default-branch">Default branch</Label>
+                <div className="relative">
+                  <GitBranch
+                    className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint"
+                    strokeWidth={1.5}
+                  />
+                  <Input
+                    id="default-branch"
+                    required
+                    value={defaultBranch}
+                    onChange={(event) => setDefaultBranch(event.target.value)}
+                    className="pl-10 font-mono text-sm"
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="space-y-1.5 sm:col-span-2">
+            <div className="space-y-1.5">
               <Label htmlFor="project-description">Description</Label>
               <Textarea
                 id="project-description"
@@ -184,74 +190,94 @@ export function NewProjectPage() {
                 placeholder="What does this project do?"
               />
             </div>
-          </div>
-        </div>
 
-        <fieldset className="space-y-3">
-          <legend className="text-sm font-semibold">Visibility</legend>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {[
-              {
-                value: "private" as const,
-                icon: Lock,
-                title: "Private",
-                text: "Only project and group members can view it.",
-              },
-              {
-                value: "internal" as const,
-                icon: Users,
-                title: "Internal",
-                text: "Any signed-in user can view it. Disabled for private groups.",
-              },
-            ].map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                disabled={option.value === "internal" && !internalAllowed}
-                onClick={() => setVisibility(option.value)}
-                className={cn(
-                  "rounded-xl border bg-surface p-4 text-left shadow-card transition-colors disabled:cursor-not-allowed disabled:opacity-45",
-                  visibility === option.value
-                    ? "border-accent ring-2 ring-accent/15"
-                    : "border-line hover:border-line-strong"
-                )}
+            {submitError ? (
+              <p
+                role="alert"
+                className="rounded-lg border border-red/20 bg-red-soft px-3.5 py-2.5 text-sm text-red"
               >
-                <option.icon
-                  className={cn(
-                    "size-4",
-                    visibility === option.value ? "text-accent" : "text-muted"
-                  )}
-                />
-                <p className="mt-3 text-[13px] font-semibold">{option.title}</p>
-                <p className="mt-1 text-[12px] leading-5 text-muted">
-                  {option.text}
-                </p>
-              </button>
-            ))}
-          </div>
-        </fieldset>
-
-        {submitError ? (
-          <p className="rounded-md border border-red/20 bg-red-soft px-3 py-2 text-[13px] text-red">
-            {submitError}
-          </p>
-        ) : null}
-
-        <div className="flex items-center justify-end gap-2 border-t border-line pt-5">
-          <Button asChild variant="ghost">
-            <Link to={`/groups/${groupSlug}`}>Cancel</Link>
-          </Button>
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={mutation.isPending || !name || !slug}
-          >
-            {mutation.isPending ? (
-              <Loader2 className="size-4 animate-spin" />
+                {submitError}
+              </p>
             ) : null}
-            Create project
-          </Button>
-        </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
+              <Button asChild variant="ghost">
+                <Link to={`/groups/${groupSlug}`}>Cancel</Link>
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={mutation.isPending || !name || !slug}
+              >
+                {mutation.isPending ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : null}
+                Create project
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="h-fit">
+          <CardContent className="space-y-4">
+            <fieldset className="space-y-3">
+              <legend className="text-[15px] font-medium text-ink">
+                Visibility
+              </legend>
+              <p className="text-xs leading-5 text-muted">
+                Choose who can view code, issues, and merge requests in this
+                project.
+              </p>
+              <div className="space-y-3 pt-1">
+                {[
+                  {
+                    value: "private" as const,
+                    icon: Lock,
+                    title: "Private",
+                    text: "Only project and group members can view it.",
+                  },
+                  {
+                    value: "internal" as const,
+                    icon: Users,
+                    title: "Internal",
+                    text: "Any signed-in user can view it. Requires an internal group.",
+                  },
+                ].map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    disabled={option.value === "internal" && !internalAllowed}
+                    onClick={() => setVisibility(option.value)}
+                    className={cn(
+                      "flex w-full items-start gap-3 rounded-xl border p-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+                      visibility === option.value
+                        ? "border-accent bg-accent-soft/50"
+                        : "border-line bg-surface hover:border-line-strong"
+                    )}
+                  >
+                    <option.icon
+                      className={cn(
+                        "mt-0.5 size-4 shrink-0",
+                        visibility === option.value
+                          ? "text-accent"
+                          : "text-muted"
+                      )}
+                      strokeWidth={1.5}
+                    />
+                    <span>
+                      <span className="block text-sm font-medium text-ink">
+                        {option.title}
+                      </span>
+                      <span className="mt-0.5 block text-xs leading-5 text-muted">
+                        {option.text}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          </CardContent>
+        </Card>
       </form>
     </div>
   );
