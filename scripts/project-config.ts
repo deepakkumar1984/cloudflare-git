@@ -16,6 +16,20 @@ export type ProjectConfig = {
   accountId: string | null;
 };
 
+export type WranglerDeployConfig = {
+  name?: string;
+  account_id?: string;
+  routes?: Array<string | { pattern?: string; custom_domain?: boolean }>;
+  vars?: Record<string, string | undefined>;
+};
+
+export type DeployConfig = {
+  appUrl: string;
+  appName: string | null;
+  accountId: string | null;
+  varOverrides: string[];
+};
+
 const RESOURCE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const HOST_NAME =
   /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -243,4 +257,193 @@ export function writeProjectFiles(config: ProjectConfig): void {
     mode: 0o600,
   });
   writeFileSync(WRANGLER_CONFIG_FILE, renderWranglerConfig(config));
+}
+
+function isLocalHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return (
+    lower === "localhost" ||
+    lower === "127.0.0.1" ||
+    lower === "::1" ||
+    lower === "[::1]" ||
+    lower.endsWith(".localhost")
+  );
+}
+
+export function stripJsoncComments(source: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]!;
+    const next = source[i + 1];
+    if (inString) {
+      out += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      i += 2;
+      while (i < source.length && source[i] !== "\n") i++;
+      if (i < source.length) out += "\n";
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (
+        i < source.length &&
+        !(source[i] === "*" && source[i + 1] === "/")
+      ) {
+        i++;
+      }
+      i++;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function stripTrailingCommas(source: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]!;
+    if (inString) {
+      out += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ",") {
+      let j = i + 1;
+      while (j < source.length && /\s/.test(source[j]!)) j++;
+      if (source[j] === "}" || source[j] === "]") {
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
+
+export function parseJsonc<T>(source: string): T {
+  return JSON.parse(stripTrailingCommas(stripJsoncComments(source))) as T;
+}
+
+export function readWranglerConfig(
+  file = WRANGLER_CONFIG_FILE
+): WranglerDeployConfig | null {
+  try {
+    return parseJsonc<WranglerDeployConfig>(readFileSync(file, "utf8"));
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error as NodeJS.ErrnoException).code === "ENOENT"
+    ) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export function publicAppOrigin(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new Error("App URL must be an http(s) origin");
+  }
+  if (
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    isLocalHostname(url.hostname)
+  ) {
+    return null;
+  }
+  return normalizeAppUrl(trimmed);
+}
+
+function customDomainOrigin(
+  routes: WranglerDeployConfig["routes"]
+): string | null {
+  if (!Array.isArray(routes)) return null;
+  for (const route of routes) {
+    if (
+      typeof route === "object" &&
+      route !== null &&
+      route.custom_domain === true &&
+      typeof route.pattern === "string"
+    ) {
+      const domain = normalizeCustomDomain(route.pattern);
+      if (domain) return `https://${domain}`;
+    }
+  }
+  return null;
+}
+
+export function resolveDeployConfig(
+  wranglerConfig: WranglerDeployConfig | null,
+  projectConfig: ProjectConfig | null
+): DeployConfig | null {
+  const vars = wranglerConfig?.vars ?? {};
+  const wranglerWorkerName = wranglerConfig?.name?.trim() || null;
+  const matchingProject =
+    projectConfig &&
+    (!wranglerWorkerName || projectConfig.workerName === wranglerWorkerName)
+      ? projectConfig
+      : null;
+
+  const wranglerAppUrl = publicAppOrigin(vars.APP_URL);
+  const wranglerAuthUrl = publicAppOrigin(vars.BETTER_AUTH_URL);
+  const projectAppUrl = publicAppOrigin(matchingProject?.appUrl);
+  const routeAppUrl = customDomainOrigin(wranglerConfig?.routes);
+
+  const appUrl =
+    wranglerAppUrl ?? wranglerAuthUrl ?? projectAppUrl ?? routeAppUrl;
+  if (!appUrl) return null;
+
+  const wranglerAppName = vars.APP_NAME?.trim() || null;
+  const appName = wranglerAppName || matchingProject?.appName || null;
+  const accountId =
+    normalizeAccountId(wranglerConfig?.account_id) ??
+    matchingProject?.accountId ??
+    null;
+
+  const varOverrides: string[] = [];
+  if (vars.APP_URL?.trim() !== appUrl) {
+    varOverrides.push(`APP_URL:${appUrl}`);
+  }
+  if (vars.BETTER_AUTH_URL?.trim() !== appUrl) {
+    varOverrides.push(`BETTER_AUTH_URL:${appUrl}`);
+  }
+  if (appName && wranglerAppName !== appName) {
+    varOverrides.push(`APP_NAME:${appName}`);
+  }
+
+  return { appUrl, appName, accountId, varOverrides };
 }
