@@ -30,6 +30,7 @@ import {
   projectVisibilityAllowed,
 } from "@worker/services/projects";
 import {
+  badRequest,
   conflict,
   forbidden,
   isUniqueViolation,
@@ -54,10 +55,14 @@ function memberUser(row: typeof user.$inferSelect, includeEmail: boolean) {
 
 async function findUserByIdentifier(
   db: AppEnv["Variables"]["db"],
-  identifier: string
+  identifier: string,
+  allowEmail: boolean
 ) {
   const value = identifier.trim();
   if (value.includes("@")) {
+    if (!allowEmail) {
+      throw badRequest("Use a username to add members");
+    }
     const [found] = await db
       .select()
       .from(user)
@@ -321,14 +326,14 @@ groupRoutes.get("/groups/:groupSlug/members", loadGroup, async (c) => {
     .where(eq(groupMembers.groupId, group.id))
     .orderBy(groupMembers.createdAt);
 
-  const includeEmail = canManageGroup(role);
+  const includeEmail = isAdminSession(c.get("session"));
   return c.json({
     members: rows.map(({ member, person }) => ({
       role: member.role,
       createdAt: member.createdAt,
       user: memberUser(person, includeEmail),
     })),
-    canManage: includeEmail,
+    canManage: canManageGroup(role),
   });
 });
 
@@ -353,8 +358,15 @@ groupRoutes.post("/groups/:groupSlug/members", loadGroup, async (c) => {
       lookup.retryAfterSeconds
     );
   }
-  const target = await findUserByIdentifier(db, input.identifier);
-  if (!target) throw notFound("No user found with that username or email");
+  const isAdmin = isAdminSession(session);
+  const target = await findUserByIdentifier(db, input.identifier, isAdmin);
+  if (!target) {
+    throw notFound(
+      isAdmin
+        ? "No user found with that username or email"
+        : "No user found with that username"
+    );
+  }
 
   try {
     const [member] = await db
@@ -384,7 +396,7 @@ groupRoutes.post("/groups/:groupSlug/members", loadGroup, async (c) => {
       {
         member: {
           role: member?.role ?? input.role,
-          user: memberUser(target, true),
+          user: memberUser(target, isAdmin),
         },
       },
       201
@@ -466,6 +478,17 @@ groupRoutes.patch(
         roleChangedTo: input.role,
         previousRole: target.role,
       },
+    });
+    await recordAudit(db, {
+      actorId: session.user.id,
+      groupId: group.id,
+      action: "group.member_updated",
+      detail: {
+        userId: targetUserId,
+        previousRole: target.role,
+        role: input.role,
+      },
+      ipAddress: c.req.header("cf-connecting-ip"),
     });
 
     return c.json({

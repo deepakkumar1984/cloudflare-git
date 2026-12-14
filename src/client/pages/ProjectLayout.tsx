@@ -45,7 +45,11 @@ export function ProjectLayout() {
   const { groupSlug = "", projectSlug = "" } = useParams();
   const { data, isLoading, error } = useProject(groupSlug, projectSlug);
   const me = useMe();
-  const projectImport = useProjectImport(groupSlug, projectSlug);
+  const projectImport = useProjectImport(
+    groupSlug,
+    projectSlug,
+    Boolean(data?.canReadGit)
+  );
   const latestImport = projectImport.data?.import ?? data?.latestImport ?? null;
   const importActive =
     latestImport?.status === "pending" || latestImport?.status === "importing";
@@ -186,13 +190,15 @@ export function ProjectLayout() {
             <Kanban className="size-4" strokeWidth={1.5} />
             Board
           </NavLink>
-          <NavLink to="merge_requests" className={tabClass}>
-            <GitPullRequest className="size-4" strokeWidth={1.5} />
-            Merge requests
-            <span className="font-mono text-xs tabular-nums text-faint">
-              {data.project.openMergeRequests}
-            </span>
-          </NavLink>
+          {data.canReadGit ? (
+            <NavLink to="merge_requests" className={tabClass}>
+              <GitPullRequest className="size-4" strokeWidth={1.5} />
+              Merge requests
+              <span className="font-mono text-xs tabular-nums text-faint">
+                {data.project.openMergeRequests}
+              </span>
+            </NavLink>
+          ) : null}
           <NavLink to="releases" className={tabClass}>
             <Tag className="size-4" strokeWidth={1.5} />
             Releases

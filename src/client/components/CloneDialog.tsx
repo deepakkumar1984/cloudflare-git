@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { shellQuote } from "@shared/shell";
 import { api, errorMessage } from "@/lib/api";
 import type { CloneCredentials } from "@/lib/types";
 import { cn, copyText, dateTime } from "@/lib/utils";
@@ -93,11 +94,15 @@ export function CloneDialog({
 
   const token = credentials?.token;
   const remote = credentials?.remote;
-  const cloneCommand = token
-    ? `git -c http.extraHeader="Authorization: Bearer ${token}" clone ${remote}`
+  const authHeaderArg = token
+    ? `http.extraHeader=${shellQuote(`Authorization: Bearer ${token}`)}`
     : "";
+  const cloneCommand =
+    token && remote
+      ? `git -c ${authHeaderArg} clone -- ${shellQuote(remote)}`
+      : "";
   const pushCommand = token
-    ? `git -c http.extraHeader="Authorization: Bearer ${token}" push -u origin ${defaultBranch}`
+    ? `git -c ${authHeaderArg} push -u origin -- ${shellQuote(defaultBranch)}`
     : "";
 
   return (
@@ -120,7 +125,11 @@ export function CloneDialog({
             <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-elevated p-1">
               <button
                 type="button"
-                onClick={() => setScope("read")}
+                onClick={() => {
+                  setScope("read");
+                  setCredentials(null);
+                  setError(null);
+                }}
                 className={cn(
                   "h-10 rounded-lg px-3 text-[13px] font-medium transition-colors",
                   scope === "read"
@@ -132,7 +141,11 @@ export function CloneDialog({
               </button>
               <button
                 type="button"
-                onClick={() => setScope("write")}
+                onClick={() => {
+                  setScope("write");
+                  setCredentials(null);
+                  setError(null);
+                }}
                 disabled={!canWrite}
                 className={cn(
                   "h-10 rounded-lg px-3 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",

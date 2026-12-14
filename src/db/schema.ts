@@ -107,13 +107,26 @@ export const verification = sqliteTable(
   (table) => [index("verification_identifier_idx").on(table.identifier)]
 );
 
-/** Shared by Better Auth's database limiter and the app's own quotas. */
+/** Better Auth's database rate limiter (pruned on its own window rollover). */
 export const rateLimit = sqliteTable("rate_limit", {
   id: text("id").primaryKey(),
   key: text("key").notNull().unique(),
   count: integer("count").notNull(),
   lastRequest: integer("last_request").notNull(),
 });
+
+/** Application fixed-window quotas, isolated from Better Auth's pruner. */
+export const appRateLimit = sqliteTable(
+  "app_rate_limit",
+  {
+    id: text("id").primaryKey(),
+    key: text("key").notNull().unique(),
+    count: integer("count").notNull(),
+    lastRequest: integer("last_request").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (table) => [index("app_rate_limit_expires_idx").on(table.expiresAt)]
+);
 
 /* -------------------------------------------------------------------------- */
 /* Enum values (stored as text; SQLite has no native enums)                  */

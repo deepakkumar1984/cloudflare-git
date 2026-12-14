@@ -38,6 +38,7 @@ const DELETE_ORDER = [
   "group_members",
   "groups",
   "verification",
+  "app_rate_limit",
   "rate_limit",
   "account",
   "session",

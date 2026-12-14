@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { groupCreateSchema, projectCreateSchema } from "@shared/schemas";
+import {
+  branchSchema,
+  groupCreateSchema,
+  projectCreateSchema,
+  tagNameSchema,
+} from "@shared/schemas";
 import { validatePath, validateRef } from "@worker/services/repository";
 
 describe("repository path validation", () => {
@@ -49,9 +54,21 @@ describe("repository path validation", () => {
       "branch.",
       "refs//heads/main",
       "branch@{1}",
+      "-bad",
+      "--upload-pack=sh",
+      "refs/heads/--evil",
     ]) {
       expect(() => validateRef(value)).toThrow();
     }
+  });
+
+  it("rejects leading-dash branch and tag names in schemas", () => {
+    for (const value of ["-v1", "--upload-pack=sh", "-main"]) {
+      expect(branchSchema.safeParse(value).success).toBe(false);
+      expect(tagNameSchema.safeParse(value).success).toBe(false);
+    }
+    expect(branchSchema.safeParse("feature/-ok").success).toBe(true);
+    expect(tagNameSchema.safeParse("v1.0.0-rc1").success).toBe(true);
   });
 
   it("caps the number of path segments", () => {

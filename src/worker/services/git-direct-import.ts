@@ -10,6 +10,9 @@ const PACK_MAGIC = new Uint8Array([0x50, 0x41, 0x43, 0x4b]); // "PACK"
 const FLUSH_PKT = new Uint8Array([0x30, 0x30, 0x30, 0x30]); // "0000"
 const INFO_REFS_TIMEOUT_MS = 30_000;
 const TRANSFER_TIMEOUT_MS = 5 * 60_000;
+const MAX_INFO_REFS_BYTES = 8 * 1_024 * 1_024;
+const MAX_RECEIVE_STATUS_BYTES = 1 * 1_024 * 1_024;
+const MAX_DISCOVERED_REFS = 10_000;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -116,6 +119,72 @@ export function parsePktLines(bytes: Uint8Array): PktLine[] {
   return lines;
 }
 
+function isValidImportedRefName(name: string): boolean {
+  let shortName: string;
+  if (name.startsWith("refs/heads/")) {
+    shortName = name.slice("refs/heads/".length);
+  } else if (name.startsWith("refs/tags/")) {
+    shortName = name.slice("refs/tags/".length);
+  } else {
+    return false;
+  }
+  if (shortName.length === 0 || shortName.length > 255) return false;
+  if (
+    shortName.startsWith("-") ||
+    shortName.startsWith("/") ||
+    shortName.endsWith("/") ||
+    shortName.startsWith(".") ||
+    shortName.endsWith(".") ||
+    shortName.endsWith(".lock") ||
+    shortName.includes("..") ||
+    shortName.includes("//") ||
+    shortName.includes("@{") ||
+    shortName.includes("\\") ||
+    // oxlint-disable-next-line no-control-regex -- Git ref validation
+    /[\u0000-\u001f\u007f\s~^:?*[\]\\]/.test(shortName)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+async function readBoundedBytes(
+  response: Response,
+  maxBytes: number,
+  tooLargeMessage: string
+): Promise<Uint8Array> {
+  const contentLength = response.headers.get("content-length");
+  if (contentLength && /^\d+$/.test(contentLength)) {
+    const parsed = Number.parseInt(contentLength, 10);
+    if (Number.isFinite(parsed) && parsed > maxBytes) {
+      await response.body?.cancel().catch(() => {});
+      throw conflict(tooLargeMessage);
+    }
+  }
+  if (!response.body) {
+    return new Uint8Array(0);
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw conflict(tooLargeMessage);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return concatBytes(chunks);
+}
+
 export function parseInfoRefs(
   bytes: Uint8Array,
   expectedService: "git-upload-pack" | "git-receive-pack"
@@ -146,26 +215,29 @@ export function parseInfoRefs(
     if (line.type !== "data") continue;
 
     let refBytes = line.bytes;
-    if (!parsedCapabilities) {
-      const nulIndex = line.bytes.indexOf(0);
-      if (nulIndex !== -1) {
-        refBytes = line.bytes.subarray(0, nulIndex);
-        const capsText = decoder
-          .decode(line.bytes.subarray(nulIndex + 1))
-          .replace(/\r?\n$/, "");
-        for (const token of capsText.split(" ")) {
-          if (!token) continue;
-          capabilities.add(token);
-          const eqIndex = token.indexOf("=");
-          if (eqIndex > 0) {
-            capabilities.add(token.slice(0, eqIndex));
-          }
-          if (token.startsWith("symref=HEAD:")) {
-            headTarget = token.slice("symref=HEAD:".length);
+    const nulIndex = line.bytes.indexOf(0);
+    if (!parsedCapabilities && nulIndex !== -1) {
+      refBytes = line.bytes.subarray(0, nulIndex);
+      const capsText = decoder
+        .decode(line.bytes.subarray(nulIndex + 1))
+        .replace(/\r?\n$/, "");
+      for (const token of capsText.split(" ")) {
+        if (!token) continue;
+        capabilities.add(token);
+        const eqIndex = token.indexOf("=");
+        if (eqIndex > 0) {
+          capabilities.add(token.slice(0, eqIndex));
+        }
+        if (token.startsWith("symref=HEAD:")) {
+          const candidate = token.slice("symref=HEAD:".length);
+          if (isValidImportedRefName(candidate)) {
+            headTarget = candidate;
           }
         }
-        parsedCapabilities = true;
       }
+      parsedCapabilities = true;
+    } else if (nulIndex !== -1) {
+      throw conflict("Git remote returned malformed ref advertisement");
     }
 
     const refLine = decoder.decode(refBytes).replace(/\r?\n$/, "");
@@ -175,7 +247,12 @@ export function parseInfoRefs(
     const name = refLine.slice(spaceIndex + 1);
     if (sha === ZERO_SHA || name === "capabilities^{}") continue;
     if (!SHA_RE.test(sha) || name.endsWith("^{}")) continue;
-    if (name.startsWith("refs/heads/") || name.startsWith("refs/tags/")) {
+    if (isValidImportedRefName(name)) {
+      if (refs.length >= MAX_DISCOVERED_REFS) {
+        throw conflict(
+          "Source repository advertises too many refs to import directly"
+        );
+      }
       refs.push({ name, sha });
     }
   }
@@ -648,7 +725,11 @@ async function discoverRefs(
       `Cloudflare Artifacts rejected the import setup (${response.status})`
     );
   }
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  const bytes = await readBoundedBytes(
+    response,
+    MAX_INFO_REFS_BYTES,
+    "Source repository ref advertisement is too large to import directly"
+  );
   return parseInfoRefs(bytes, service);
 }
 
@@ -821,7 +902,11 @@ export async function directImportPrivateRepository(
         );
       }
 
-      const statusBytes = new Uint8Array(await receiveResponse.arrayBuffer());
+      const statusBytes = await readBoundedBytes(
+        receiveResponse,
+        MAX_RECEIVE_STATUS_BYTES,
+        "Cloudflare Artifacts returned an oversized status response"
+      );
       parseReceivePackStatus(statusBytes, expectReportStatus);
     } finally {
       await packReader.cancel();

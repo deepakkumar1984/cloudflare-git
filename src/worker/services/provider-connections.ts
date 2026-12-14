@@ -1,4 +1,5 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
+import { chunkRows } from "@db/batch";
 import type { Database } from "@db/client";
 import {
   importProxySessions,
@@ -8,7 +9,11 @@ import {
 } from "@db/schema";
 import { GIT_PROVIDER_LABELS, type GitProvider } from "@shared/constants";
 import type { ProviderIdentity } from "./git-providers";
-import { decryptProviderToken, encryptProviderToken } from "./token-vault";
+import {
+  decryptProviderToken,
+  encryptProviderToken,
+  providerConnectionAad,
+} from "./token-vault";
 import { conflict } from "@worker/lib/errors";
 import { recordAudit } from "./events";
 
@@ -41,7 +46,11 @@ export async function saveProviderConnection(
   identity: ProviderIdentity,
   ipAddress?: string | null
 ): Promise<ProviderConnection> {
-  const encryptedToken = await encryptProviderToken(secret, token);
+  const encryptedToken = await encryptProviderToken(
+    secret,
+    token,
+    providerConnectionAad(userId, provider)
+  );
   const [connection] = await db
     .insert(providerConnections)
     .values({
@@ -96,6 +105,34 @@ export async function getProviderConnection(
   return connection ?? null;
 }
 
+async function maybeUpgradeEncryptedToken(
+  db: Database,
+  secret: string,
+  connection: ProviderConnection,
+  token: string
+): Promise<void> {
+  if (!connection.encryptedToken.startsWith("v1.")) return;
+  try {
+    const upgraded = await encryptProviderToken(
+      secret,
+      token,
+      providerConnectionAad(connection.userId, connection.provider)
+    );
+    await db
+      .update(providerConnections)
+      .set({ encryptedToken: upgraded, updatedAt: new Date() })
+      .where(
+        and(
+          eq(providerConnections.userId, connection.userId),
+          eq(providerConnections.provider, connection.provider),
+          eq(providerConnections.encryptedToken, connection.encryptedToken)
+        )
+      );
+  } catch {
+    // Best-effort upgrade; decryption already succeeded.
+  }
+}
+
 export async function requireProviderConnection(
   db: Database,
   secret: string,
@@ -108,7 +145,12 @@ export async function requireProviderConnection(
       `Connect your ${GIT_PROVIDER_LABELS[provider]} account first`
     );
   }
-  const token = await decryptProviderToken(secret, connection.encryptedToken);
+  const token = await decryptProviderToken(
+    secret,
+    connection.encryptedToken,
+    providerConnectionAad(userId, provider)
+  );
+  await maybeUpgradeEncryptedToken(db, secret, connection, token);
   return { connection, token };
 }
 
@@ -120,7 +162,13 @@ export async function optionalProviderConnectionToken(
 ): Promise<string | null> {
   const connection = await getProviderConnection(db, userId, provider);
   if (!connection) return null;
-  return decryptProviderToken(secret, connection.encryptedToken);
+  const token = await decryptProviderToken(
+    secret,
+    connection.encryptedToken,
+    providerConnectionAad(userId, provider)
+  );
+  await maybeUpgradeEncryptedToken(db, secret, connection, token);
+  return token;
 }
 
 export async function listProviderConnections(
@@ -151,18 +199,14 @@ export async function removeProviderConnection(
       )
     );
   if (jobs.length > 0) {
-    await db
-      .update(importProxySessions)
-      .set({ revokedAt: new Date() })
-      .where(
-        and(
-          inArray(
-            importProxySessions.projectImportId,
-            jobs.map((job) => job.id)
-          ),
-          isNull(importProxySessions.revokedAt)
-        )
-      );
+    for (const chunk of chunkRows(
+      jobs.map((job) => job.id),
+      50
+    )) {
+      await db
+        .delete(importProxySessions)
+        .where(inArray(importProxySessions.projectImportId, chunk));
+    }
   }
 
   const deleted = await db

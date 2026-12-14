@@ -9,17 +9,46 @@ function originOf(value: string | undefined): string | null {
   }
 }
 
+function isLocalHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return (
+    lower === "localhost" ||
+    lower === "127.0.0.1" ||
+    lower === "::1" ||
+    lower === "[::1]" ||
+    lower.endsWith(".localhost")
+  );
+}
+
+function pinnedHttpsOrigin(value: string | undefined): string | null {
+  if (!value) return null;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "https:" || isLocalHostname(parsed.hostname)) {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * The hostname the user actually opened. A Cloudflare deploy does not know
- * its workers.dev or custom-domain origin until a request arrives, so that
- * request wins over the localhost default in wrangler.jsonc.
+ * Canonical application origin. When an explicit non-localhost HTTPS origin is
+ * configured (APP_URL / BETTER_AUTH_URL), pin it so an untrusted Host header
+ * cannot redirect trustedOrigins, clone URLs, or import callbacks. Otherwise
+ * (such as the localhost default in wrangler.jsonc on a workers.dev deploy),
+ * derive the origin from the incoming request.
  */
 export function resolveAppOrigin(
   requestUrl: string | undefined,
   configuredUrl?: string
 ): string {
   return (
-    originOf(requestUrl) ?? originOf(configuredUrl) ?? "http://localhost:5173"
+    pinnedHttpsOrigin(configuredUrl) ??
+    originOf(requestUrl) ??
+    originOf(configuredUrl) ??
+    "http://localhost:5173"
   );
 }
 

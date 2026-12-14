@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { releases, user } from "@db/schema";
 import { releaseCreateSchema, releaseUpdateSchema } from "@shared/schemas";
-import { canManageReleases } from "@shared/permissions";
+import { canManageReleases, canReadGit } from "@shared/permissions";
 import type { AppEnv } from "@worker/env";
 import { getGitStorage } from "@worker/artifacts";
 import { getTags } from "@worker/services/repository";
@@ -63,6 +63,7 @@ function authorView(row: typeof user.$inferSelect | null) {
 
 releaseRoutes.get(base, loadProject, async (c) => {
   const project = c.get("project");
+  const role = c.get("role");
   const db = c.get("db");
   const rows = await db
     .select({ release: releases, author: user })
@@ -70,24 +71,35 @@ releaseRoutes.get(base, loadProject, async (c) => {
     .leftJoin(user, eq(releases.authorId, user.id))
     .where(eq(releases.projectId, project.id))
     .orderBy(desc(releases.createdAt));
-  const tags = await tagMap(db, getGitStorage(c.env), project);
+  const canSeeCode = canReadGit(role);
+  const tags = canSeeCode
+    ? await tagMap(db, getGitStorage(c.env), project)
+    : null;
   return c.json({
     releases: rows.map((row) => ({
       ...row.release,
       author: authorView(row.author),
-      tag: tags.get(row.release.tagName) ?? {
-        name: row.release.tagName,
-        sha: null,
-        committedAt: null,
-        exists: false,
-      },
+      tag: canSeeCode
+        ? (tags?.get(row.release.tagName) ?? {
+            name: row.release.tagName,
+            sha: null,
+            committedAt: null,
+            exists: false,
+          })
+        : {
+            name: row.release.tagName,
+            sha: null,
+            committedAt: null,
+            exists: true,
+          },
     })),
-    canManage: canManageReleases(c.get("role")),
+    canManage: canManageReleases(role),
   });
 });
 
 releaseRoutes.get(`${base}/:releaseId`, loadProject, async (c) => {
   const project = c.get("project");
+  const role = c.get("role");
   const db = c.get("db");
   const [row] = await db
     .select({ release: releases, author: user })
@@ -100,17 +112,27 @@ releaseRoutes.get(`${base}/:releaseId`, loadProject, async (c) => {
       )
     );
   if (!row) throw notFound("Release not found");
-  const tags = await tagMap(db, getGitStorage(c.env), project);
+  const canSeeCode = canReadGit(role);
+  const tags = canSeeCode
+    ? await tagMap(db, getGitStorage(c.env), project)
+    : null;
   return c.json({
     release: {
       ...row.release,
       author: authorView(row.author),
-      tag: tags.get(row.release.tagName) ?? {
-        name: row.release.tagName,
-        sha: null,
-        committedAt: null,
-        exists: false,
-      },
+      tag: canSeeCode
+        ? (tags?.get(row.release.tagName) ?? {
+            name: row.release.tagName,
+            sha: null,
+            committedAt: null,
+            exists: false,
+          })
+        : {
+            name: row.release.tagName,
+            sha: null,
+            committedAt: null,
+            exists: true,
+          },
     },
   });
 });

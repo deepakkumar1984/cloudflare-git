@@ -13,6 +13,7 @@ import {
   MAX_INLINE_FILE_BYTES,
   MAX_LOG_COMMITS,
   MAX_PATH_SEGMENTS,
+  MAX_RAW_FILE_BYTES,
   MAX_TREE_ENTRIES,
   SYNC_LEASE_SECONDS,
 } from "@shared/constants";
@@ -122,9 +123,12 @@ export async function upsertCommits(
 
 export function validateRef(ref: string): string {
   const value = ref.trim();
+  const shortName = value.replace(/^refs\/(heads|tags)\//, "");
   if (
     !value ||
     value.length > 255 ||
+    value.startsWith("-") ||
+    shortName.startsWith("-") ||
     value.startsWith("/") ||
     value.endsWith("/") ||
     value.endsWith(".") ||
@@ -157,6 +161,34 @@ export function validatePath(path: string): string {
     throw notFound("Invalid path");
   }
   return value;
+}
+
+export async function resolveBranchSha(
+  db: Database,
+  project: Project,
+  branch: string
+): Promise<string | null> {
+  const value = validateRef(branch);
+  if (
+    value.startsWith("refs/") ||
+    value.startsWith("HEAD") ||
+    SHA_RE.test(value)
+  ) {
+    return null;
+  }
+  const [row] = await db
+    .select({ sha: gitRefs.sha })
+    .from(gitRefs)
+    .where(
+      and(
+        eq(gitRefs.projectId, project.id),
+        eq(gitRefs.refName, `refs/heads/${value}`),
+        eq(gitRefs.refType, "branch"),
+        isNull(gitRefs.deletedAt)
+      )
+    )
+    .limit(1);
+  return row?.sha ?? null;
 }
 
 export async function resolveRefSha(
@@ -368,6 +400,11 @@ export async function getRawFile(
     cleanPath
   );
   if (!blob) throw notFound("File not found");
+  if (blob.size > MAX_RAW_FILE_BYTES) {
+    throw tooLarge(
+      "File is too large to download via the web interface. Clone the repository over Git instead."
+    );
+  }
   return {
     blob,
     filename: cleanPath.split("/").at(-1) || "download",
@@ -688,7 +725,12 @@ export async function getBranches(
         image: user.image,
       })
       .from(user)
-      .where(inArray(sql`lower(${user.email})`, chunk));
+      .where(
+        and(
+          inArray(sql`lower(${user.email})`, chunk),
+          sql`(exists (select 1 from project_members pm where pm.project_id = ${project.id} and pm.user_id = ${user.id}) or exists (select 1 from group_members gm where gm.group_id = ${project.groupId} and gm.user_id = ${user.id}))`
+        )
+      );
     for (const row of rows) {
       userByEmail.set(row.email.toLowerCase(), {
         id: row.id,
@@ -923,18 +965,20 @@ export async function getTags(
       )
     );
   if (refs.length === 0) return [];
-  const commits = await db
-    .select()
-    .from(gitCommits)
-    .where(
-      and(
-        eq(gitCommits.projectId, project.id),
-        inArray(
-          gitCommits.sha,
-          refs.map((ref) => ref.sha)
+  const uniqueShas = [...new Set(refs.map((ref) => ref.sha))];
+  const commits: Array<typeof gitCommits.$inferSelect> = [];
+  for (const chunk of chunkRows(uniqueShas, 50)) {
+    const rows = await db
+      .select()
+      .from(gitCommits)
+      .where(
+        and(
+          eq(gitCommits.projectId, project.id),
+          inArray(gitCommits.sha, chunk)
         )
-      )
-    );
+      );
+    commits.push(...rows);
+  }
   interface TagCommit {
     sha: string;
     message: string;
@@ -961,7 +1005,7 @@ export async function getTags(
   if (uncachedTags.length > 0) {
     const peeledInputs: CommitMetadataInput[] = [];
     await storage.withRepository(project.artifactsRepoName, async (repo) => {
-      for (const ref of uncachedTags) {
+      for (const ref of uncachedTags.slice(0, 50)) {
         const name = ref.refName.replace(/^refs\/tags\//, "");
         const [peeled] = await repo.log({ ref: name, limit: 1 });
         if (!peeled) continue;

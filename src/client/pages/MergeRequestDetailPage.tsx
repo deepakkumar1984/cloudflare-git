@@ -73,6 +73,7 @@ import type {
   MergeRequestResponse,
 } from "@/lib/types";
 import { canComment, canDeleteNote } from "@shared/permissions";
+import { shellQuote } from "@shared/shell";
 import { cn, copyText, dateTime, relativeTime } from "@/lib/utils";
 import { useProjectContext } from "./ProjectLayout";
 
@@ -432,9 +433,9 @@ export function MergeRequestDetailPage() {
   );
   const mergeCommands = [
     "git fetch origin",
-    `git checkout ${mr.targetBranch}`,
-    `git merge --no-ff origin/${mr.sourceBranch}`,
-    `git push origin ${mr.targetBranch}`,
+    `git switch -- ${shellQuote(mr.targetBranch)}`,
+    `git merge --no-ff -- ${shellQuote(`origin/${mr.sourceBranch}`)}`,
+    `git push origin -- ${shellQuote(mr.targetBranch)}`,
   ].join("\n");
 
   const diffViewRef =

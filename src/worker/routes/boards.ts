@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, max } from "drizzle-orm";
 import { Hono } from "hono";
+import { chunkRows } from "@db/batch";
 import {
   boardLists,
   boards,
@@ -9,6 +10,7 @@ import {
   labels,
   user,
 } from "@db/schema";
+import { MAX_BOARD_ISSUES } from "@shared/constants";
 import { canViewConfidential } from "@shared/permissions";
 import { boardListCreateSchema } from "@shared/schemas";
 import type { AppEnv } from "@worker/env";
@@ -66,41 +68,56 @@ boardRoutes.get(
           canViewConfidential(role) ? undefined : eq(issues.confidential, false)
         )
       )
-      .orderBy(asc(issues.iid));
+      .orderBy(asc(issues.iid))
+      .limit(MAX_BOARD_ISSUES);
     const issueIds = rawIssues.map((issue) => issue.id);
 
-    const [labelRows, assigneeRows] = await Promise.all([
-      issueIds.length
-        ? db
-            .select({
-              issueId: issueLabels.issueId,
-              label: {
-                id: labels.id,
-                title: labels.title,
-                color: labels.color,
-              },
-            })
-            .from(issueLabels)
-            .innerJoin(labels, eq(issueLabels.labelId, labels.id))
-            .where(inArray(issueLabels.issueId, issueIds))
-        : Promise.resolve([]),
-      issueIds.length
-        ? db
-            .select({
-              issueId: issueAssignees.issueId,
-              person: {
-                id: user.id,
-                name: user.name,
-                username: user.username,
-                displayUsername: user.displayUsername,
-                image: user.image,
-              },
-            })
-            .from(issueAssignees)
-            .innerJoin(user, eq(issueAssignees.userId, user.id))
-            .where(inArray(issueAssignees.issueId, issueIds))
-        : Promise.resolve([]),
-    ]);
+    const labelRows: Array<{
+      issueId: string;
+      label: { id: string; title: string; color: string };
+    }> = [];
+    const assigneeRows: Array<{
+      issueId: string;
+      person: {
+        id: string;
+        name: string;
+        username: string | null;
+        displayUsername: string | null;
+        image: string | null;
+      };
+    }> = [];
+    for (const chunk of chunkRows(issueIds, 50)) {
+      const [chunkLabels, chunkAssignees] = await Promise.all([
+        db
+          .select({
+            issueId: issueLabels.issueId,
+            label: {
+              id: labels.id,
+              title: labels.title,
+              color: labels.color,
+            },
+          })
+          .from(issueLabels)
+          .innerJoin(labels, eq(issueLabels.labelId, labels.id))
+          .where(inArray(issueLabels.issueId, chunk)),
+        db
+          .select({
+            issueId: issueAssignees.issueId,
+            person: {
+              id: user.id,
+              name: user.name,
+              username: user.username,
+              displayUsername: user.displayUsername,
+              image: user.image,
+            },
+          })
+          .from(issueAssignees)
+          .innerJoin(user, eq(issueAssignees.userId, user.id))
+          .where(inArray(issueAssignees.issueId, chunk)),
+      ]);
+      labelRows.push(...chunkLabels);
+      assigneeRows.push(...chunkAssignees);
+    }
 
     const labelsByIssue = new Map<
       string,

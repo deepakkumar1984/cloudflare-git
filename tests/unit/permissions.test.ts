@@ -4,6 +4,7 @@ import {
   canCreateIssue,
   canDeleteNote,
   canEditIssue,
+  canEditNote,
   canMarkMerged,
   canReview,
   canViewConfidential,
@@ -33,7 +34,9 @@ describe("permission helpers", () => {
     expect(canViewProject(null, "private", true)).toBe(false);
     expect(canViewProject(null, "internal", false)).toBe(false);
     expect(canViewProject(null, "internal", true)).toBe(true);
-    expect(canViewProject("guest", "private", true)).toBe(true);
+    expect(canViewProject(null, "internal", true, "private")).toBe(false);
+    expect(canViewProject("guest", "internal", true, "private")).toBe(true);
+    expect(canViewProject("guest", "private", true, "private")).toBe(true);
   });
 
   it("applies capability thresholds", () => {
@@ -56,9 +59,12 @@ describe("permission helpers", () => {
     expect(canEditIssue("guest", true)).toBe(false);
   });
 
-  it("lets authors delete their own notes, with maintainers overriding", () => {
+  it("lets authors edit and delete their own notes, with maintainers only deleting", () => {
     expect(canDeleteNote("guest", true)).toBe(true);
     expect(canDeleteNote("guest", false)).toBe(false);
     expect(canDeleteNote("maintainer", false)).toBe(true);
+    expect(canEditNote("guest", true)).toBe(true);
+    expect(canEditNote("maintainer", false)).toBe(false);
+    expect(canEditNote(null, true)).toBe(false);
   });
 });

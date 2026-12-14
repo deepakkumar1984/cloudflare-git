@@ -46,7 +46,7 @@ export function ProjectOverviewPage() {
   const queryClient = useQueryClient();
   const readme = useRepositoryReadme(groupSlug, projectSlug, canReadGit);
   const activity = useProjectActivity(groupSlug, projectSlug, 1, 12);
-  const projectImport = useProjectImport(groupSlug, projectSlug);
+  const projectImport = useProjectImport(groupSlug, projectSlug, canReadGit);
   const [copied, setCopied] = useState(false);
   const [readmeModalOpen, setReadmeModalOpen] = useState(false);
   const [activityModalOpen, setActivityModalOpen] = useState(false);
@@ -106,7 +106,11 @@ export function ProjectOverviewPage() {
 
         <section
           aria-label="Project metrics"
-          className="grid grid-cols-3 divide-x divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-card"
+          className={
+            canReadGit
+              ? "grid grid-cols-3 divide-x divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-card"
+              : "grid grid-cols-1 overflow-hidden rounded-xl border border-line bg-surface shadow-card"
+          }
         >
           {[
             {
@@ -114,16 +118,20 @@ export function ProjectOverviewPage() {
               value: project.openIssues,
               to: `${base}/issues`,
             },
-            {
-              label: "Merge requests",
-              value: project.openMergeRequests,
-              to: `${base}/merge_requests`,
-            },
-            {
-              label: "Branches",
-              value: project.branches,
-              to: canReadGit ? `${base}/repository/branches` : undefined,
-            },
+            ...(canReadGit
+              ? [
+                  {
+                    label: "Merge requests",
+                    value: project.openMergeRequests,
+                    to: `${base}/merge_requests`,
+                  },
+                  {
+                    label: "Branches",
+                    value: project.branches,
+                    to: `${base}/repository/branches`,
+                  },
+                ]
+              : []),
           ].map((metric) => {
             const inner = (
               <>

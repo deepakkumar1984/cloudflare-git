@@ -31,10 +31,13 @@ export function effectiveRole(input: {
 export function canViewProject(
   role: Role | null,
   visibility: Visibility,
-  authenticated: boolean
+  authenticated: boolean,
+  groupVisibility: Visibility = "internal"
 ): boolean {
   if (role) return true;
-  return visibility === "internal" && authenticated;
+  return (
+    visibility === "internal" && groupVisibility === "internal" && authenticated
+  );
 }
 
 export function canViewCode(role: Role | null): boolean {
@@ -128,6 +131,10 @@ export function canCreateBranch(role: Role | null): boolean {
 
 export function canDeleteBranch(role: Role | null): boolean {
   return atLeast(role, "developer");
+}
+
+export function canEditNote(role: Role | null, isAuthor: boolean): boolean {
+  return isAuthor && atLeast(role, "guest");
 }
 
 export function canDeleteNote(role: Role | null, isAuthor: boolean): boolean {

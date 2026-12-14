@@ -7,6 +7,9 @@ import {
 } from "@db/schema";
 import {
   IMPORT_PROXY_MAX_REQUESTS_PER_MINUTE,
+  IMPORT_PROXY_MAX_SESSION_REQUESTS,
+  IMPORT_PROXY_MAX_UPLOAD_PACKS,
+  IMPORT_PROXY_TTL_SECONDS,
   IMPORT_TOKEN_PREFIX,
   type GitProvider,
 } from "@shared/constants";
@@ -20,6 +23,7 @@ import { consumeRateLimit } from "@worker/lib/rate-limit";
 import { providerGitAuthorization } from "@worker/services/git-providers";
 import {
   decryptProviderToken,
+  importProxyAad,
   providerTokenSecret,
 } from "@worker/services/token-vault";
 
@@ -80,22 +84,23 @@ function proxySession(
 }
 
 async function handleProxy(c: Context<AppEnv>) {
+  const db = c.get("db");
+  const ip = c.req.header("cf-connecting-ip")?.trim() || "unknown";
+  const ipLimit = await consumeRateLimit(
+    db,
+    `import-proxy-ip:${ip}`,
+    IMPORT_PROXY_MAX_REQUESTS_PER_MINUTE,
+    60_000
+  );
+  if (!ipLimit.allowed) {
+    return proxyError("Too many requests", 429);
+  }
+
   const rawToken = c.req.param("token");
   if (!rawToken || !TOKEN_RE.test(rawToken)) {
     return proxyError("Not found", 404);
   }
 
-  const limit = await consumeRateLimit(
-    c.get("db"),
-    `import-proxy:${rawToken.slice(-20)}`,
-    IMPORT_PROXY_MAX_REQUESTS_PER_MINUTE,
-    60_000
-  );
-  if (!limit.allowed) {
-    return proxyError("Too many requests", 429);
-  }
-
-  const db = c.get("db");
   const tokenHash = await sha256Hex(rawToken);
   const row = await proxySession(db, tokenHash);
   if (
@@ -103,6 +108,22 @@ async function handleProxy(c: Context<AppEnv>) {
     (row.importStatus !== "pending" && row.importStatus !== "importing")
   ) {
     return proxyError("Not found", 404);
+  }
+
+  const sessionWindowMs = IMPORT_PROXY_TTL_SECONDS * 1_000;
+  const sessionLimit = await consumeRateLimit(
+    db,
+    `import-proxy-session:${row.session.id}`,
+    IMPORT_PROXY_MAX_SESSION_REQUESTS,
+    sessionWindowMs
+  );
+  if (!sessionLimit.allowed) {
+    await db
+      .update(importProxySessions)
+      .set({ revokedAt: new Date() })
+      .where(eq(importProxySessions.id, row.session.id))
+      .catch(() => {});
+    return proxyError("Too many requests", 429);
   }
 
   const method = c.req.method.toUpperCase();
@@ -125,6 +146,20 @@ async function handleProxy(c: Context<AppEnv>) {
     method === "POST" &&
     (subpath === "repo.git/git-upload-pack" || subpath === "git-upload-pack")
   ) {
+    const uploadLimit = await consumeRateLimit(
+      db,
+      `import-proxy-upload:${row.session.id}`,
+      IMPORT_PROXY_MAX_UPLOAD_PACKS,
+      sessionWindowMs
+    );
+    if (!uploadLimit.allowed) {
+      await db
+        .update(importProxySessions)
+        .set({ revokedAt: new Date() })
+        .where(eq(importProxySessions.id, row.session.id))
+        .catch(() => {});
+      return proxyError("Too many requests", 429);
+    }
     operation = "git-upload-pack";
   } else {
     return proxyError("Unsupported Git operation", 404);
@@ -134,7 +169,8 @@ async function handleProxy(c: Context<AppEnv>) {
   try {
     providerToken = await decryptProviderToken(
       providerTokenSecret(c.env),
-      row.session.encryptedToken
+      row.session.encryptedToken,
+      importProxyAad(row.session.projectImportId, row.session.provider)
     );
   } catch {
     return proxyError("Import credentials are unavailable", 401);

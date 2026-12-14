@@ -53,9 +53,30 @@ describe("publicGitRemote", () => {
         "http://localhost:5173"
       )
     ).toBe("https://cloudflare-git.example.workers.dev");
+    expect(
+      resolveAppOrigin(
+        "https://cloudflare-git.example.workers.dev/groups",
+        "https://localhost:5173"
+      )
+    ).toBe("https://cloudflare-git.example.workers.dev");
     expect(resolveAppOrigin(undefined, "http://localhost:5173")).toBe(
       "http://localhost:5173"
     );
+  });
+
+  it("pins an explicit non-localhost HTTPS configured origin over the request host", () => {
+    expect(
+      resolveAppOrigin(
+        "https://evil.example.com/api/v1/me",
+        "https://git.example.com"
+      )
+    ).toBe("https://git.example.com");
+    expect(
+      resolveAppOrigin(
+        "http://attacker.invalid/groups",
+        "https://git.example.com/subpath"
+      )
+    ).toBe("https://git.example.com");
   });
 
   it("does not rewrite when the app URL is invalid", () => {

@@ -287,12 +287,17 @@ repositoryRoutes.get(
       query.ref || project.defaultBranch,
       query.path
     );
-    const safeName = result.filename.replace(/["\r\n]/g, "_");
+    const safeName =
+      result.filename.replace(/[^\x20-\x7e]|["\\;]/g, "_") || "download";
+    const encodedFilename = encodeURIComponent(result.filename).replace(
+      /['()*]/g,
+      (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+    );
     return new Response(result.blob, {
       headers: {
         "Content-Type": "application/octet-stream",
         "Content-Length": String(result.size),
-        "Content-Disposition": `attachment; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(result.filename)}`,
+        "Content-Disposition": `attachment; filename="${safeName}"; filename*=UTF-8''${encodedFilename}`,
         "Cache-Control": "private, no-store",
         "Content-Security-Policy": "sandbox",
         "X-Content-Type-Options": "nosniff",

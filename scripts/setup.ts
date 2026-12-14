@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -27,8 +28,6 @@ type Whoami = {
 };
 
 type D1Row = { name?: string; uuid?: string };
-
-const SECRET_NAMES = ["BETTER_AUTH_SECRET", "PROVIDER_TOKEN_KEY"] as const;
 
 function wrangler(
   args: string[],
@@ -317,17 +316,22 @@ function deploy(): void {
 
 function uploadSecrets(accountId: string | null): void {
   const secrets = readDevSecrets();
-  const present = SECRET_NAMES.filter((name) => secrets[name]);
-  if (present.length === 0) {
-    console.log("No secrets in .dev.vars. Set them with wrangler secret put.");
-    return;
-  }
-  for (const name of present) {
-    const value = secrets[name];
-    if (!value) continue;
-    console.log(`Setting ${name}`);
-    putSecret(name, value, accountId);
-  }
+  // Always generate a dedicated production BETTER_AUTH_SECRET so local .dev.vars
+  // exposure cannot forge production session cookies.
+  const prodAuthSecret = randomBytes(32).toString("base64");
+  console.log("Setting fresh production BETTER_AUTH_SECRET");
+  putSecret("BETTER_AUTH_SECRET", prodAuthSecret, accountId);
+
+  const providerKey =
+    secrets.PROVIDER_TOKEN_KEY && secrets.PROVIDER_TOKEN_KEY.length >= 32
+      ? secrets.PROVIDER_TOKEN_KEY
+      : randomBytes(32).toString("base64");
+  console.log(
+    secrets.PROVIDER_TOKEN_KEY
+      ? "Setting PROVIDER_TOKEN_KEY from .dev.vars (shared D1 encryption key)"
+      : "Setting fresh production PROVIDER_TOKEN_KEY"
+  );
+  putSecret("PROVIDER_TOKEN_KEY", providerKey, accountId);
 }
 
 async function main(): Promise<void> {
@@ -369,7 +373,9 @@ async function main(): Promise<void> {
   const config = resolveDatabase(prompted);
   writeProjectFiles(config);
   console.log("Wrote wrangler.jsonc and .cloudflare-git.json");
-  console.log("Both files are gitignored. Do not commit them.");
+  console.log(
+    ".cloudflare-git.json is gitignored; do not commit account-specific edits to wrangler.jsonc."
+  );
 
   const apply = interactive
     ? await (async () => {
@@ -407,7 +413,7 @@ async function main(): Promise<void> {
         try {
           return await confirm(
             rl,
-            "Copy BETTER_AUTH_SECRET and PROVIDER_TOKEN_KEY from .dev.vars to the Worker?",
+            "Provision production BETTER_AUTH_SECRET (fresh) and PROVIDER_TOKEN_KEY on the Worker?",
             true
           );
         } finally {

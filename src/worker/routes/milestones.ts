@@ -1,6 +1,7 @@
 import { and, count, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { issues, milestones } from "@db/schema";
+import { canViewConfidential } from "@shared/permissions";
 import { milestoneCreateSchema, milestoneUpdateSchema } from "@shared/schemas";
 import type { AppEnv } from "@worker/env";
 import {
@@ -22,6 +23,7 @@ milestoneRoutes.get(
   loadProject,
   async (c) => {
     const project = c.get("project");
+    const role = c.get("role");
     const db = c.get("db");
     const rows = await db
       .select({
@@ -30,7 +32,13 @@ milestoneRoutes.get(
         closed: sql<number>`count(case when ${issues.state} = 'closed' then 1 end)`,
       })
       .from(milestones)
-      .leftJoin(issues, eq(issues.milestoneId, milestones.id))
+      .leftJoin(
+        issues,
+        and(
+          eq(issues.milestoneId, milestones.id),
+          canViewConfidential(role) ? undefined : eq(issues.confidential, false)
+        )
+      )
       .where(eq(milestones.projectId, project.id))
       .groupBy(milestones.id)
       .orderBy(milestones.dueDate, milestones.title);

@@ -33,6 +33,7 @@ import {
   assertAuthenticated,
   assertProjectWritable,
   assertRole,
+  isAdminSession,
   loadProject,
   projectSummary,
 } from "@worker/services/access";
@@ -61,6 +62,7 @@ import {
   latestProjectImport,
 } from "@worker/services/project-imports";
 import {
+  badRequest,
   conflict,
   forbidden,
   isUniqueViolation,
@@ -86,10 +88,14 @@ function memberUser(row: typeof user.$inferSelect, includeEmail: boolean) {
 
 async function findUserByIdentifier(
   db: AppEnv["Variables"]["db"],
-  identifier: string
+  identifier: string,
+  allowEmail: boolean
 ) {
   const value = identifier.trim();
   if (value.includes("@")) {
+    if (!allowEmail) {
+      throw badRequest("Use a username to add members");
+    }
     const [found] = await db
       .select()
       .from(user)
@@ -114,12 +120,16 @@ projectRoutes.get(
     const role = c.get("role");
     const db = c.get("db");
 
+    const canSeeConfidential = canViewConfidential(role);
+    const canSeeCode = canReadGit(role);
+    const isMember = Boolean(role);
+
     const [
       [issueCount],
-      [mrCount],
-      [branchCount],
+      mrCountRows,
+      branchCountRows,
       latestImport,
-      [creatorRow],
+      creatorRows,
       groupOwnerRows,
       directOwnerRows,
     ] = await Promise.all([
@@ -127,50 +137,67 @@ projectRoutes.get(
         .select({ value: count() })
         .from(issues)
         .where(
-          and(eq(issues.projectId, project.id), eq(issues.state, "opened"))
-        ),
-      db
-        .select({ value: count() })
-        .from(mergeRequests)
-        .where(
           and(
-            eq(mergeRequests.projectId, project.id),
-            eq(mergeRequests.state, "opened")
+            eq(issues.projectId, project.id),
+            eq(issues.state, "opened"),
+            canSeeConfidential ? undefined : eq(issues.confidential, false)
           )
         ),
-      db
-        .select({ value: count() })
-        .from(gitRefs)
-        .where(
-          and(
-            eq(gitRefs.projectId, project.id),
-            eq(gitRefs.refType, "branch"),
-            isNull(gitRefs.deletedAt)
-          )
-        ),
-      latestProjectImport(db, project.id),
-      db.select().from(user).where(eq(user.id, project.createdBy)).limit(1),
-      db
-        .select({ person: user })
-        .from(groupMembers)
-        .innerJoin(user, eq(groupMembers.userId, user.id))
-        .where(
-          and(
-            eq(groupMembers.groupId, project.groupId),
-            eq(groupMembers.role, "owner")
-          )
-        ),
-      db
-        .select({ person: user })
-        .from(projectMembers)
-        .innerJoin(user, eq(projectMembers.userId, user.id))
-        .where(
-          and(
-            eq(projectMembers.projectId, project.id),
-            eq(projectMembers.role, "owner")
-          )
-        ),
+      canSeeCode
+        ? db
+            .select({ value: count() })
+            .from(mergeRequests)
+            .where(
+              and(
+                eq(mergeRequests.projectId, project.id),
+                eq(mergeRequests.state, "opened")
+              )
+            )
+        : Promise.resolve([{ value: 0 }]),
+      canSeeCode
+        ? db
+            .select({ value: count() })
+            .from(gitRefs)
+            .where(
+              and(
+                eq(gitRefs.projectId, project.id),
+                eq(gitRefs.refType, "branch"),
+                isNull(gitRefs.deletedAt)
+              )
+            )
+        : Promise.resolve([{ value: 0 }]),
+      canSeeCode ? latestProjectImport(db, project.id) : Promise.resolve(null),
+      isMember
+        ? db.select().from(user).where(eq(user.id, project.createdBy)).limit(1)
+        : Promise.resolve([]),
+      isMember
+        ? db
+            .select({ person: user })
+            .from(groupMembers)
+            .innerJoin(user, eq(groupMembers.userId, user.id))
+            .where(
+              and(
+                eq(groupMembers.groupId, project.groupId),
+                eq(groupMembers.role, "owner")
+              )
+            )
+        : Promise.resolve([]),
+      isMember
+        ? db
+            .select({ person: user })
+            .from(projectMembers)
+            .innerJoin(user, eq(projectMembers.userId, user.id))
+            .where(
+              and(
+                eq(projectMembers.projectId, project.id),
+                eq(projectMembers.role, "owner")
+              )
+            )
+        : Promise.resolve([]),
     ]);
+    const [mrCount] = mrCountRows;
+    const [branchCount] = branchCountRows;
+    const [creatorRow] = creatorRows;
 
     const ownersMap = new Map<string, ReturnType<typeof memberUser>>();
     for (const row of [...directOwnerRows, ...groupOwnerRows]) {
@@ -197,11 +224,13 @@ projectRoutes.get(
       },
       project: {
         ...projectSummary(project, role),
-        artifactsRemote: publicGitRemote(
-          project.artifactsRemote,
-          resolveAppOrigin(c.req.url, c.env.APP_URL),
-          { groupSlug: group.slug, projectSlug: project.slug }
-        ),
+        artifactsRemote: canSeeCode
+          ? publicGitRemote(
+              project.artifactsRemote,
+              resolveAppOrigin(c.req.url, c.env.APP_URL),
+              { groupSlug: group.slug, projectSlug: project.slug }
+            )
+          : null,
         openIssues: issueCount?.value ?? 0,
         openMergeRequests: mrCount?.value ?? 0,
         branches: branchCount?.value ?? 0,
@@ -211,9 +240,10 @@ projectRoutes.get(
       canManageSettings: canManageProjectSettings(role),
       canManageMembers: canManageProjectMembers(role),
       canArchive: canArchiveProject(role),
-      canReadGit: canReadGit(role),
+      canReadGit: canSeeCode,
       canWriteGit: canWriteGit(role),
-      latestImport: latestImport ? importSummary(latestImport) : null,
+      latestImport:
+        canSeeCode && latestImport ? importSummary(latestImport) : null,
     });
   }
 );
@@ -229,7 +259,9 @@ projectRoutes.get(
     const db = c.get("db");
     const where = and(
       eq(events.projectId, project.id),
-      canViewConfidential(role) ? undefined : readableActivityCondition([])
+      canViewConfidential(role)
+        ? undefined
+        : readableActivityCondition([], Boolean(role))
     );
     const [rows, [totalRow]] = await Promise.all([
       db
@@ -541,9 +573,10 @@ projectRoutes.get(
         createdAt: Date;
       }
     >();
+    const includeEmail = isAdminSession(c.get("session"));
     for (const { member, person } of groupRows) {
       merged.set(person.id, {
-        user: memberUser(person, canManageProjectMembers(role)),
+        user: memberUser(person, includeEmail),
         role: member.role,
         source: "group",
         createdAt: member.createdAt,
@@ -552,7 +585,7 @@ projectRoutes.get(
     for (const { member, person } of directRows) {
       const current = merged.get(person.id);
       merged.set(person.id, {
-        user: memberUser(person, canManageProjectMembers(role)),
+        user: memberUser(person, includeEmail),
         role: maxRole(current?.role, member.role) ?? member.role,
         source: current ? "both" : "project",
         createdAt: current?.createdAt ?? member.createdAt,
@@ -594,8 +627,15 @@ projectRoutes.post(
         lookup.retryAfterSeconds
       );
     }
-    const target = await findUserByIdentifier(db, input.identifier);
-    if (!target) throw notFound("No user found with that username or email");
+    const isAdmin = isAdminSession(session);
+    const target = await findUserByIdentifier(db, input.identifier, isAdmin);
+    if (!target) {
+      throw notFound(
+        isAdmin
+          ? "No user found with that username or email"
+          : "No user found with that username"
+      );
+    }
 
     try {
       const [member] = await db
@@ -626,7 +666,7 @@ projectRoutes.post(
         {
           member: {
             role: member?.role ?? input.role,
-            user: memberUser(target, true),
+            user: memberUser(target, isAdmin),
           },
         },
         201
@@ -658,6 +698,18 @@ projectRoutes.patch(
     const input = await readJson(c, memberUpdateSchema);
     const db = c.get("db");
 
+    const [existing] = await db
+      .select({ role: projectMembers.role })
+      .from(projectMembers)
+      .where(
+        and(
+          eq(projectMembers.projectId, project.id),
+          eq(projectMembers.userId, targetUserId)
+        )
+      )
+      .limit(1);
+    if (!existing) throw notFound("Direct member not found");
+
     const [updated] = await db
       .update(projectMembers)
       .set({ role: input.role })
@@ -679,7 +731,18 @@ projectRoutes.patch(
       action: "project.member_updated",
       targetType: "user",
       targetId: targetUserId,
-      metadata: { role: input.role },
+      metadata: { role: input.role, previousRole: existing.role },
+    });
+    await recordAudit(db, {
+      actorId: session.user.id,
+      projectId: project.id,
+      action: "project.member_updated",
+      detail: {
+        userId: targetUserId,
+        previousRole: existing.role,
+        role: input.role,
+      },
+      ipAddress: c.req.header("cf-connecting-ip"),
     });
     return c.json({ member: { role: updated.role, userId: targetUserId } });
   }

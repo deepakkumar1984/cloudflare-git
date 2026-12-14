@@ -188,14 +188,40 @@ describe("API flow", () => {
         ?.id
     ).toBe(reviewerId);
 
-    const confidentialIssue = await call(
+    const guestConfidentialAttempt = await call(
       "/api/v1/groups/api-group/projects/api-project/issues",
       {
         method: "POST",
         cookie: ownerCookie,
         body: {
           title: "Secret guest-assigned work",
-          description: "Must not leak to the guest dashboard.",
+          description: "Guests cannot be assigned to confidential issues.",
+          assigneeIds: [guestId],
+          labelIds: [],
+          confidential: true,
+        },
+      }
+    );
+    expect(guestConfidentialAttempt.status).toBe(400);
+
+    // Even if a user was assigned while reporter and later demoted to guest,
+    // confidential issues remain hidden from their dashboard.
+    await call(
+      `/api/v1/groups/api-group/projects/api-project/members/${guestId}`,
+      {
+        method: "PATCH",
+        cookie: ownerCookie,
+        body: { role: "reporter" },
+      }
+    );
+    const confidentialIssue = await call(
+      "/api/v1/groups/api-group/projects/api-project/issues",
+      {
+        method: "POST",
+        cookie: ownerCookie,
+        body: {
+          title: "Secret work before demotion",
+          description: "Must not leak to the guest dashboard after demotion.",
           assigneeIds: [guestId],
           labelIds: [],
           confidential: true,
@@ -203,6 +229,14 @@ describe("API flow", () => {
       }
     );
     expect(confidentialIssue.status).toBe(201);
+    await call(
+      `/api/v1/groups/api-group/projects/api-project/members/${guestId}`,
+      {
+        method: "PATCH",
+        cookie: ownerCookie,
+        body: { role: "guest" },
+      }
+    );
 
     const guestDashboard = await call("/api/v1/dashboard", {
       cookie: guestCookie,
@@ -240,10 +274,11 @@ describe("API flow", () => {
       "/api/v1/groups/api-group/projects/api-project/members",
       { cookie: ownerCookie }
     );
+    expect(ownerMembers.status).toBe(200);
     expect(
       (
         ownerMembers.json!.members as Array<{ user: { email: string | null } }>
-      ).some((member) => member.user.email?.includes("@"))
+      ).every((member) => member.user.email === null)
     ).toBe(true);
 
     const missingOrigin = await app.request(

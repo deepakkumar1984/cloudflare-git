@@ -1,12 +1,12 @@
-import { and, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, sql, type SQL } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { groups, projects, todos, user } from "@db/schema";
 import type { AppEnv } from "@worker/env";
 import {
   assertAuthenticated,
-  confidentialProjectIds,
-  viewableProjectIds,
+  isCodeProjectSql,
+  isViewableProjectSql,
 } from "@worker/services/access";
 import { notFound, readQuery } from "@worker/lib/errors";
 
@@ -17,25 +17,19 @@ const listQuery = z.object({
 });
 
 /**
- * Hides to-dos that point at a confidential issue the viewer cannot open.
+ * Hides to-dos that point at a confidential issue or merge request the viewer
+ * cannot open. Uses constant-parameter subqueries to stay under D1 limits.
  */
-function readableTodoCondition(codeProjectIds: string[]): SQL {
-  if (codeProjectIds.length === 0) {
-    return sql`not (
-      ${todos.targetType} = 'issue'
-      and ${todos.targetId} in (select id from issues where confidential = 1)
-    )`;
-  }
-  const list = sql.join(
-    codeProjectIds.map((id) => sql`${id}`),
-    sql`, `
-  );
-  return sql`not (
-    ${todos.targetType} = 'issue'
-    and ${todos.targetId} in (
-      select id from issues
-      where confidential = 1
-      and project_id not in (${list})
+function readableTodoSql(session: AppEnv["Variables"]["session"]): SQL {
+  const canReadCode = isCodeProjectSql(todos.projectId, session);
+  return sql`(
+    ${canReadCode}
+    or (
+      ${todos.targetType} != 'merge_request'
+      and not (
+        ${todos.targetType} = 'issue'
+        and ${todos.targetId} in (select id from issues where confidential = 1)
+      )
     )
   )`;
 }
@@ -44,17 +38,10 @@ todoRoutes.get("/todos", async (c) => {
   const session = assertAuthenticated(c);
   const db = c.get("db");
   const query = readQuery(c, listQuery);
-  const viewable = await viewableProjectIds(db, session);
-  if (viewable.length === 0) {
-    return c.json({ todos: [], pendingCount: 0 });
-  }
-  const readable = readableTodoCondition(
-    await confidentialProjectIds(db, session)
-  );
   const scope = and(
     eq(todos.userId, session.user.id),
-    inArray(todos.projectId, viewable),
-    readable
+    isViewableProjectSql(todos.projectId, session),
+    readableTodoSql(session)
   );
 
   const rows = await db
@@ -102,17 +89,15 @@ todoRoutes.get("/todos", async (c) => {
 todoRoutes.get("/todos/count", async (c) => {
   const session = assertAuthenticated(c);
   const db = c.get("db");
-  const viewable = await viewableProjectIds(db, session);
-  if (viewable.length === 0) return c.json({ count: 0 });
   const [row] = await db
     .select({ value: count() })
     .from(todos)
     .where(
       and(
         eq(todos.userId, session.user.id),
-        inArray(todos.projectId, viewable),
+        isViewableProjectSql(todos.projectId, session),
         eq(todos.state, "pending"),
-        readableTodoCondition(await confidentialProjectIds(db, session))
+        readableTodoSql(session)
       )
     );
   return c.json({ count: row?.value ?? 0 });
@@ -128,10 +113,17 @@ async function setState(
   const updated = await db
     .update(todos)
     .set({ state, updatedAt: new Date() })
-    .where(eq(todos.id, todoId))
-    .returning({ id: todos.id, userId: todos.userId });
+    .where(
+      and(
+        eq(todos.id, todoId),
+        eq(todos.userId, session.user.id),
+        isViewableProjectSql(todos.projectId, session),
+        readableTodoSql(session)
+      )
+    )
+    .returning({ id: todos.id });
   const row = updated[0];
-  if (!row || row.userId !== session.user.id) throw notFound("To-do not found");
+  if (!row) throw notFound("To-do not found");
   return c.json({ id: row.id, state });
 }
 
@@ -148,7 +140,14 @@ todoRoutes.post("/todos/done-all", async (c) => {
   const updated = await db
     .update(todos)
     .set({ state: "done", updatedAt: new Date() })
-    .where(and(eq(todos.userId, session.user.id), eq(todos.state, "pending")))
+    .where(
+      and(
+        eq(todos.userId, session.user.id),
+        eq(todos.state, "pending"),
+        isViewableProjectSql(todos.projectId, session),
+        readableTodoSql(session)
+      )
+    )
     .returning({ id: todos.id });
   return c.json({ updated: updated.length });
 });

@@ -244,14 +244,18 @@ export function ProjectMembersPage() {
             className="space-y-4"
           >
             <div className="space-y-1.5">
-              <Label htmlFor="project-member">Username or email</Label>
+              <Label htmlFor="project-member">
+                {me.data?.user.isAdmin ? "Username or email" : "Username"}
+              </Label>
               <Input
                 id="project-member"
                 autoFocus
                 required
                 value={identifier}
                 onChange={(event) => setIdentifier(event.target.value)}
-                placeholder="ada or ada@example.com"
+                placeholder={
+                  me.data?.user.isAdmin ? "ada or ada@example.com" : "ada"
+                }
               />
             </div>
             <div className="space-y-1.5">

@@ -83,21 +83,6 @@ export const groupUpdateSchema = z.object({
   visibility: visibilitySchema.optional(),
 });
 
-export const projectCreateSchema = z.object({
-  slug: projectSlugSchema,
-  name: z.string().trim().min(1).max(100),
-  description: z.string().max(2_000).optional().default(""),
-  visibility: visibilitySchema.optional().default("private"),
-  defaultBranch: z.string().trim().min(1).max(255).optional().default("main"),
-});
-
-export const projectUpdateSchema = z.object({
-  name: z.string().trim().min(1).max(100).optional(),
-  description: z.string().max(2_000).optional(),
-  visibility: visibilitySchema.optional(),
-  defaultBranch: z.string().trim().min(1).max(255).optional(),
-});
-
 export const gitProviderSchema = z.enum(GIT_PROVIDERS);
 
 export const branchSchema = z
@@ -107,6 +92,7 @@ export const branchSchema = z
   .max(255)
   .refine(
     (value) =>
+      !value.startsWith("-") &&
       !value.startsWith("/") &&
       !value.endsWith("/") &&
       !value.startsWith(".") &&
@@ -120,6 +106,21 @@ export const branchSchema = z
       !/[\u0000-\u001f\u007f\s~^:?*[\]\\]/.test(value),
     "Invalid branch name"
   );
+
+export const projectCreateSchema = z.object({
+  slug: projectSlugSchema,
+  name: z.string().trim().min(1).max(100),
+  description: z.string().max(2_000).optional().default(""),
+  visibility: visibilitySchema.optional().default("private"),
+  defaultBranch: branchSchema.optional().default("main"),
+});
+
+export const projectUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  description: z.string().max(2_000).optional(),
+  visibility: visibilitySchema.optional(),
+  defaultBranch: branchSchema.optional(),
+});
 
 export const branchCreateSchema = z.object({
   name: branchSchema,
@@ -215,13 +216,14 @@ export const milestoneUpdateSchema = z.object({
   state: z.enum(["active", "closed"]).optional(),
 });
 
-const tagNameSchema = z
+export const tagNameSchema = z
   .string()
   .trim()
   .min(1)
   .max(255)
   .refine(
     (value) =>
+      !value.startsWith("-") &&
       !value.startsWith("/") &&
       !value.endsWith("/") &&
       !value.startsWith(".") &&
@@ -289,8 +291,8 @@ export const cloneCredentialsSchema = z.object({
 export const mergeRequestCreateSchema = z.object({
   title: titleSchema,
   description: bodySchema,
-  sourceBranch: z.string().trim().min(1).max(255),
-  targetBranch: z.string().trim().min(1).max(255),
+  sourceBranch: branchSchema,
+  targetBranch: branchSchema,
   assigneeIds: userIdListSchema,
   reviewerIds: userIdListSchema,
   milestoneId: idSchema.nullable().optional(),
@@ -300,7 +302,7 @@ export const mergeRequestCreateSchema = z.object({
 export const mergeRequestUpdateSchema = z.object({
   title: titleSchema.optional(),
   description: optionalBodySchema,
-  targetBranch: z.string().trim().min(1).max(255).optional(),
+  targetBranch: branchSchema.optional(),
   assigneeIds: userIdListSchema,
   reviewerIds: userIdListSchema,
   milestoneId: idSchema.nullable().optional(),

@@ -1,6 +1,7 @@
 import { and, count, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { issueLabels, issues, labels } from "@db/schema";
+import { canViewConfidential } from "@shared/permissions";
 import { labelCreateSchema, labelUpdateSchema } from "@shared/schemas";
 import type { AppEnv } from "@worker/env";
 import {
@@ -22,6 +23,7 @@ labelRoutes.get(
   loadProject,
   async (c) => {
     const project = c.get("project");
+    const role = c.get("role");
     const db = c.get("db");
     const rows = await db
       .select({
@@ -32,7 +34,11 @@ labelRoutes.get(
       .leftJoin(issueLabels, eq(issueLabels.labelId, labels.id))
       .leftJoin(
         issues,
-        and(eq(issueLabels.issueId, issues.id), eq(issues.state, "opened"))
+        and(
+          eq(issueLabels.issueId, issues.id),
+          eq(issues.state, "opened"),
+          canViewConfidential(role) ? undefined : eq(issues.confidential, false)
+        )
       )
       .where(eq(labels.projectId, project.id))
       .groupBy(labels.id)

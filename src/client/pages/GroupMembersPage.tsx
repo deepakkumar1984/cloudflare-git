@@ -246,7 +246,9 @@ export function GroupMembersPage() {
           <DialogHeader>
             <DialogTitle>Add a member</DialogTitle>
             <DialogDescription>
-              Search by exact username or email address of an existing account.
+              {me.data?.user.isAdmin
+                ? "Search by exact username or email address of an existing account."
+                : "Search by exact username of an existing account."}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -257,14 +259,18 @@ export function GroupMembersPage() {
             className="space-y-4"
           >
             <div className="space-y-1.5">
-              <Label htmlFor="member-identifier">Username or email</Label>
+              <Label htmlFor="member-identifier">
+                {me.data?.user.isAdmin ? "Username or email" : "Username"}
+              </Label>
               <Input
                 id="member-identifier"
                 autoFocus
                 required
                 value={identifier}
                 onChange={(event) => setIdentifier(event.target.value)}
-                placeholder="ada or ada@example.com"
+                placeholder={
+                  me.data?.user.isAdmin ? "ada or ada@example.com" : "ada"
+                }
               />
             </div>
             <div className="space-y-1.5">

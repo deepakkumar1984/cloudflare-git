@@ -23,12 +23,14 @@ import {
   user,
   type Issue,
 } from "@db/schema";
-import { writeBatch } from "@db/batch";
+import { chunkRows, writeBatch } from "@db/batch";
 import { likeContains } from "@shared/like";
 import {
+  atLeast,
   canComment,
   canDeleteNote,
   canEditIssue,
+  canEditNote,
   canViewConfidential,
 } from "@shared/permissions";
 import {
@@ -227,10 +229,16 @@ async function validateIssueRelations(
     assigneeIds?: string[];
     labelIds?: string[];
     milestoneId?: string | null;
-  }
+  },
+  confidential = false
 ): Promise<void> {
   if (input.assigneeIds) {
-    await assertAssignableUsers(db, project, input.assigneeIds);
+    await assertAssignableUsers(
+      db,
+      project,
+      input.assigneeIds,
+      confidential ? "reporter" : undefined
+    );
   }
   if (input.labelIds && input.labelIds.length > 0) {
     const rows = await db
@@ -414,7 +422,7 @@ issueRoutes.post(
     assertProjectWritable(c);
     const input = await readJson(c, issueCreateSchema);
     const db = c.get("db");
-    await validateIssueRelations(db, project, input);
+    await validateIssueRelations(db, project, input, input.confidential);
 
     const assignees = [...new Set(input.assigneeIds ?? [])];
     const labelIds = new Set(input.labelIds ?? []);
@@ -440,20 +448,16 @@ issueRoutes.post(
           confidential: input.confidential,
         })
         .returning(),
-      ...(assignees.length > 0
-        ? [
-            db
-              .insert(issueAssignees)
-              .values(assignees.map((userId) => ({ issueId, userId }))),
-          ]
-        : []),
-      ...(labelIds.size > 0
-        ? [
-            db
-              .insert(issueLabels)
-              .values([...labelIds].map((labelId) => ({ issueId, labelId }))),
-          ]
-        : []),
+      ...chunkRows(assignees, 40).map((chunk) =>
+        db
+          .insert(issueAssignees)
+          .values(chunk.map((userId) => ({ issueId, userId })))
+      ),
+      ...chunkRows([...labelIds], 40).map((chunk) =>
+        db
+          .insert(issueLabels)
+          .values(chunk.map((labelId) => ({ issueId, labelId })))
+      ),
     ]);
     const issue = (createdRows as Issue[])[0];
     if (!issue) throw new Error("Could not create issue");
@@ -524,8 +528,18 @@ issueRoutes.patch(
     assertProjectWritable(c);
     const project = c.get("project");
     const input = await readJson(c, issueUpdateSchema);
+    if (
+      row.issue.confidential &&
+      input.confidential === false &&
+      !atLeast(c.get("role"), "developer")
+    ) {
+      throw forbidden(
+        "Only developers or higher can make a confidential issue public"
+      );
+    }
     const db = c.get("db");
-    await validateIssueRelations(db, project, input);
+    const nextConfidential = input.confidential ?? row.issue.confidential;
+    await validateIssueRelations(db, project, input, nextConfidential);
 
     const assigneeIds = input.assigneeIds
       ? [...new Set(input.assigneeIds)]
@@ -562,31 +576,27 @@ issueRoutes.patch(
             db
               .delete(issueAssignees)
               .where(eq(issueAssignees.issueId, row.issue.id)),
-            ...(assigneeIds.length > 0
-              ? [
-                  db.insert(issueAssignees).values(
-                    assigneeIds.map((userId) => ({
-                      issueId: row.issue.id,
-                      userId,
-                    }))
-                  ),
-                ]
-              : []),
+            ...chunkRows(assigneeIds, 40).map((chunk) =>
+              db.insert(issueAssignees).values(
+                chunk.map((userId) => ({
+                  issueId: row.issue.id,
+                  userId,
+                }))
+              )
+            ),
           ]
         : []),
       ...(labelIds
         ? [
             db.delete(issueLabels).where(eq(issueLabels.issueId, row.issue.id)),
-            ...(labelIds.length > 0
-              ? [
-                  db.insert(issueLabels).values(
-                    labelIds.map((labelId) => ({
-                      issueId: row.issue.id,
-                      labelId,
-                    }))
-                  ),
-                ]
-              : []),
+            ...chunkRows(labelIds, 40).map((chunk) =>
+              db.insert(issueLabels).values(
+                chunk.map((labelId) => ({
+                  issueId: row.issue.id,
+                  labelId,
+                }))
+              )
+            ),
           ]
         : []),
     ]);
@@ -700,11 +710,13 @@ issueRoutes.post(
   loadProject,
   async (c) => {
     const session = assertAuthenticated(c);
-    assertRole(c, "reporter");
-    assertProjectWritable(c);
     const iid = Number(c.req.param("iid"));
     if (!Number.isInteger(iid) || iid < 1) throw notFound("Issue not found");
     const row = await getIssueRow(c, iid);
+    if (!canEditIssue(c.get("role"), row.issue.authorId === session.user.id)) {
+      throw forbidden();
+    }
+    assertProjectWritable(c);
     const input = await readJson(c, boardMoveSchema);
     const project = c.get("project");
     const db = c.get("db");
@@ -855,6 +867,7 @@ issueRoutes.post(
       targetId: row.issue.id,
       targetIid: row.issue.iid,
       noteId: note.id,
+      requireReporter: row.issue.confidential,
     });
     return c.json(
       {
@@ -895,7 +908,10 @@ issueRoutes.patch(
       )
       .limit(1);
     if (!note) throw notFound("Comment not found");
-    if (!canDeleteNote(c.get("role"), note.authorId === session.user.id)) {
+    if (note.system) {
+      throw forbidden("System notes cannot be edited");
+    }
+    if (!canEditNote(c.get("role"), note.authorId === session.user.id)) {
       throw forbidden();
     }
     const [updated] = await db
@@ -903,7 +919,15 @@ issueRoutes.patch(
       .set({ body: input.body, updatedAt: new Date() })
       .where(eq(notes.id, note.id))
       .returning();
-    return c.json({ note: noteView(updated ?? note, null) });
+    return c.json({
+      note: noteView(updated ?? note, {
+        id: session.user.id,
+        name: session.user.name,
+        username: session.user.username ?? null,
+        displayUsername: session.user.displayUsername ?? null,
+        image: session.user.image ?? null,
+      }),
+    });
   }
 );
 
@@ -930,6 +954,9 @@ issueRoutes.delete(
       )
       .limit(1);
     if (!note) throw notFound("Comment not found");
+    if (note.system) {
+      throw forbidden("System notes cannot be deleted");
+    }
     if (!canDeleteNote(c.get("role"), note.authorId === session.user.id)) {
       throw forbidden();
     }

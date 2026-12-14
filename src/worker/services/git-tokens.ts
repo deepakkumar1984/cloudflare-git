@@ -215,3 +215,25 @@ export async function revokeGroupTokens(
     await revokeGrant(db, storage, grant, grant.repoName);
   }
 }
+
+export async function revokeUserTokens(
+  db: Database,
+  storage: GitStorage,
+  userId: string
+): Promise<void> {
+  const grants = await db
+    .select({
+      id: gitTokenGrants.id,
+      projectId: gitTokenGrants.projectId,
+      artifactsTokenId: gitTokenGrants.artifactsTokenId,
+      repoName: projects.artifactsRepoName,
+    })
+    .from(gitTokenGrants)
+    .innerJoin(projects, eq(gitTokenGrants.projectId, projects.id))
+    .where(
+      and(eq(gitTokenGrants.userId, userId), isNull(gitTokenGrants.revokedAt))
+    );
+  for (const grant of grants) {
+    await revokeGrant(db, storage, grant, grant.repoName);
+  }
+}

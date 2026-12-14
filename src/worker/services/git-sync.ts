@@ -2,6 +2,7 @@ import { and, count, eq, isNull } from "drizzle-orm";
 import type { Database } from "@db/client";
 import { gitRefs, gitSyncRuns, projects } from "@db/schema";
 import { SYNC_LEASE_SECONDS } from "@shared/constants";
+import { branchSchema } from "@shared/schemas";
 import type { GitStorage } from "@worker/artifacts";
 import { recordEvent } from "./events";
 import {
@@ -346,7 +347,9 @@ export async function syncPushEvent(
       });
 
     const isFirstBranch =
-      parts.type === "branch" && (branchCount?.value ?? 0) === 0;
+      parts.type === "branch" &&
+      (branchCount?.value ?? 0) === 0 &&
+      branchSchema.safeParse(parts.name).success;
     if (isFirstBranch) {
       await db
         .update(projects)

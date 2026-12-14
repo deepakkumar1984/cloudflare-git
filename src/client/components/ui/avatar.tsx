@@ -11,6 +11,9 @@ export function Avatar({
   src?: string | null;
   className?: string;
 }) {
+  const safeSrc =
+    src && src.startsWith("/") && !src.startsWith("//") ? src : null;
+
   return (
     <AvatarPrimitive.Root
       className={cn(
@@ -18,16 +21,16 @@ export function Avatar({
         className
       )}
     >
-      {src ? (
+      {safeSrc ? (
         <AvatarPrimitive.Image
-          src={src}
+          src={safeSrc}
           alt={name}
           className="size-full object-cover"
         />
       ) : null}
       <AvatarPrimitive.Fallback
         className="flex size-full items-center justify-center bg-accent-soft text-[10px] font-semibold text-accent-strong"
-        delayMs={src ? 300 : 0}
+        delayMs={safeSrc ? 300 : 0}
       >
         {initials(name)}
       </AvatarPrimitive.Fallback>

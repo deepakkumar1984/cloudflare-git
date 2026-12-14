@@ -14,12 +14,18 @@ import {
   type ProjectImport,
 } from "@db/schema";
 import {
+  DEFAULT_BRANCH,
   GIT_PROVIDER_LABELS,
   IMPORT_PROXY_TTL_SECONDS,
   IMPORT_TOKEN_PREFIX,
   type GitProvider,
 } from "@shared/constants";
-import type { ArtifactsRepoInfo, GitStorage } from "@worker/artifacts";
+import { branchSchema } from "@shared/schemas";
+import {
+  useFakeArtifacts,
+  type ArtifactsRepoInfo,
+  type GitStorage,
+} from "@worker/artifacts";
 import { isArtifactsErrorCode } from "@worker/artifacts/types";
 import { AppError, conflict, isUniqueViolation } from "@worker/lib/errors";
 import { recordAudit, recordEvent } from "./events";
@@ -34,9 +40,23 @@ import {
 import { revokeProjectTokens } from "./git-tokens";
 import { createProjectShell, newArtifactsRepoName } from "./projects";
 import { refreshRepositoryRefs } from "./repository";
-import { encryptProviderToken, providerTokenSecret } from "./token-vault";
+import {
+  encryptProviderToken,
+  importProxyAad,
+  providerTokenSecret,
+} from "./token-vault";
 
 const IMPORT_TIMEOUT_MS = 2 * 60 * 60 * 1_000;
+
+function safeDefaultBranch(
+  candidate: string | null | undefined,
+  fallback: string
+): string {
+  if (candidate && branchSchema.safeParse(candidate).success) {
+    return candidate;
+  }
+  return branchSchema.safeParse(fallback).success ? fallback : DEFAULT_BRANCH;
+}
 
 export interface ProjectImportSummary {
   id: string;
@@ -153,7 +173,7 @@ export function resolvePrivateImportProxyOrigin(
   requestUrl?: string
 ): string | null {
   const origin = resolveAppOrigin(requestUrl, env.APP_URL);
-  if (env.ARTIFACTS_FAKE === "true") {
+  if (useFakeArtifacts(env)) {
     return origin;
   }
   try {
@@ -181,7 +201,8 @@ async function createProxySession(
   const tokenHash = await sha256Hex(rawToken);
   const encryptedToken = await encryptProviderToken(
     providerTokenSecret(env),
-    token
+    token,
+    importProxyAad(importId, provider)
   );
   await db.insert(importProxySessions).values({
     tokenHash,
@@ -382,7 +403,10 @@ export async function finalizeProjectImport(
         .set({
           artifactsRepoName: job.artifactsRepoName,
           artifactsRemote: info.remote,
-          defaultBranch: info.defaultBranch || project.defaultBranch,
+          defaultBranch: safeDefaultBranch(
+            info.defaultBranch,
+            project.defaultBranch
+          ),
           provisioningState: "ready",
           provisioningError: null,
           lastSyncedAt: null,
@@ -405,7 +429,10 @@ export async function finalizeProjectImport(
         .update(projects)
         .set({
           artifactsRemote: info.remote,
-          defaultBranch: info.defaultBranch || project.defaultBranch,
+          defaultBranch: safeDefaultBranch(
+            info.defaultBranch,
+            project.defaultBranch
+          ),
           provisioningState: "ready",
           provisioningError: null,
           updatedAt: completedAt,
@@ -668,7 +695,10 @@ async function createWithResolvedRepository(
       name: input.name,
       description: input.description,
       visibility: input.visibility,
-      defaultBranch: repository.defaultBranch,
+      defaultBranch: safeDefaultBranch(
+        repository.defaultBranch,
+        DEFAULT_BRANCH
+      ),
     }
   );
   let job: ProjectImport;

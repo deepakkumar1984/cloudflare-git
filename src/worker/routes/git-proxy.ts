@@ -29,6 +29,7 @@ import {
 } from "@worker/lib/limited-body";
 import { checkRateLimit, consumeRateLimit } from "@worker/lib/rate-limit";
 import { getUserProjectRole } from "@worker/services/access";
+import { recordAudit } from "@worker/services/events";
 
 export const gitProxyRoutes = new Hono<AppEnv>();
 export const projectGitProxyRoutes = new Hono<AppEnv>();
@@ -57,6 +58,7 @@ interface ProxyProjectRecord {
   id: string;
   groupId: string;
   visibility: Visibility;
+  groupVisibility: Visibility;
   archivedAt: Date | null;
   groupArchivedAt: Date | null;
   provisioningState: ProvisioningState;
@@ -100,8 +102,9 @@ function proxyError(
 }
 
 function authChallenge(c: Context<AppEnv>, message: string): Response {
+  const realm = configuredAppName(c.env.APP_NAME).replace(/["\\\r\n]/g, "");
   return proxyError(message, 401, {
-    "WWW-Authenticate": `Basic realm="${configuredAppName(c.env.APP_NAME)}"`,
+    "WWW-Authenticate": `Basic realm="${realm}"`,
   });
 }
 
@@ -152,8 +155,15 @@ function decodeBasicAuth(
 
 function parseGitAuthorization(header: string): ParsedGitAuth {
   const trimmed = header.trim();
-  if (/^Bearer\s+\S+$/i.test(trimmed)) {
-    return { kind: "passthrough", header: trimmed };
+  const bearerMatch = /^Bearer\s+(\S+)$/i.exec(trimmed);
+  if (bearerMatch) {
+    if (!ARTIFACTS_TOKEN_RE.test(bearerMatch[1]!)) {
+      return { kind: "invalid" };
+    }
+    return {
+      kind: "passthrough",
+      header: `Bearer ${stripTokenExpiry(bearerMatch[1]!)}`,
+    };
   }
   const basicMatch = /^Basic\s+(\S+)$/i.exec(trimmed);
   if (!basicMatch) {
@@ -174,7 +184,7 @@ function parseGitAuthorization(header: string): ParsedGitAuth {
     };
   }
   if (trimmedUser === "" || trimmedUser.toLowerCase() === "x") {
-    return { kind: "passthrough", header: trimmed };
+    return { kind: "invalid" };
   }
   return {
     kind: "credentials",
@@ -250,17 +260,21 @@ async function authenticateBasicUser(
   const ip = c.req.header("cf-connecting-ip")?.trim() || "unknown";
   const pairKey = `git-auth-fail:${ip}:${normalizedIdentifier.slice(0, 120)}`;
   const ipKey = `git-auth-fail-ip:${ip}`;
+  const acctKey = `git-auth-fail-acct:${normalizedIdentifier.slice(0, 120)}`;
   const pairLimit = production ? 10 : 50;
   const ipLimit = production ? 30 : 100;
+  const acctLimit = production ? 20 : 100;
 
-  const [pairCheck, ipCheck] = await Promise.all([
+  const [pairCheck, ipCheck, acctCheck] = await Promise.all([
     checkRateLimit(db, pairKey, pairLimit, GIT_AUTH_RATE_WINDOW_MS),
     checkRateLimit(db, ipKey, ipLimit, GIT_AUTH_RATE_WINDOW_MS),
+    checkRateLimit(db, acctKey, acctLimit, GIT_AUTH_RATE_WINDOW_MS),
   ]);
-  if (!pairCheck.allowed || !ipCheck.allowed) {
+  if (!pairCheck.allowed || !ipCheck.allowed || !acctCheck.allowed) {
     const retryAfter = Math.max(
       pairCheck.retryAfterSeconds,
       ipCheck.retryAfterSeconds,
+      acctCheck.retryAfterSeconds,
       1
     );
     return {
@@ -277,6 +291,7 @@ async function authenticateBasicUser(
     await Promise.all([
       consumeRateLimit(db, pairKey, pairLimit, GIT_AUTH_RATE_WINDOW_MS),
       consumeRateLimit(db, ipKey, ipLimit, GIT_AUTH_RATE_WINDOW_MS),
+      consumeRateLimit(db, acctKey, acctLimit, GIT_AUTH_RATE_WINDOW_MS),
     ]);
   };
 
@@ -379,8 +394,36 @@ async function proxyGitRequest(
   validated: ValidatedGitOperation,
   lookupProject: () => Promise<ProxyProjectRecord | undefined>
 ): Promise<Response> {
+  const db = c.get("db");
+  const production = isProductionEnvironment(c.env.ENVIRONMENT);
+  const ip = c.req.header("cf-connecting-ip")?.trim() || "unknown";
+  const tokenIpKey = `git-token-fail-ip:${ip}`;
+  const tokenIpLimit = production ? 30 : 100;
+
+  const checkTokenRateLimit = async (): Promise<Response | null> => {
+    const check = await checkRateLimit(
+      db,
+      tokenIpKey,
+      tokenIpLimit,
+      GIT_AUTH_RATE_WINDOW_MS
+    );
+    if (!check.allowed) {
+      return proxyError(
+        "Too many failed authentication attempts. Wait a minute and try again.",
+        429,
+        { "Retry-After": String(Math.max(1, check.retryAfterSeconds)) }
+      );
+    }
+    return null;
+  };
+  const recordTokenFailure = () =>
+    consumeRateLimit(db, tokenIpKey, tokenIpLimit, GIT_AUTH_RATE_WINDOW_MS);
+
   const parsedAuth = parseGitAuthorization(validated.authorization);
   if (parsedAuth.kind === "invalid") {
+    const blocked = await checkTokenRateLimit();
+    if (blocked) return blocked;
+    await recordTokenFailure();
     return authChallenge(c, "Authentication required");
   }
 
@@ -393,18 +436,31 @@ async function proxyGitRequest(
     );
     if (!authResult.ok) return authResult.response;
     authUser = authResult.user;
+  } else {
+    const blocked = await checkTokenRateLimit();
+    if (blocked) return blocked;
   }
+
+  const rejectPassthrough = async (): Promise<Response> => {
+    await recordTokenFailure();
+    return authChallenge(c, "Authentication required");
+  };
 
   const project = await lookupProject();
   if (!project || project.namespace !== c.env.ARTIFACTS_NAMESPACE) {
+    if (parsedAuth.kind === "passthrough") return rejectPassthrough();
     return proxyError("Not found", 404);
   }
 
   const remote = artifactsRemoteUrl(project.remote);
-  if (!remote) return proxyError("Not found", 404);
+  if (!remote) {
+    if (parsedAuth.kind === "passthrough") return rejectPassthrough();
+    return proxyError("Not found", 404);
+  }
 
   const remotePath = remote.pathname.replace(/\/+$/, "");
   if (!remotePath.endsWith(`/${project.repoName}.git`)) {
+    if (parsedAuth.kind === "passthrough") return rejectPassthrough();
     return proxyError("Not found", 404);
   }
 
@@ -412,10 +468,19 @@ async function proxyGitRequest(
   let ephemeralToken: ArtifactsToken | null = null;
 
   if (parsedAuth.kind === "passthrough") {
+    if (
+      project.provisioningState !== "ready" ||
+      (validated.scope === "write" &&
+        (project.archivedAt || project.groupArchivedAt))
+    ) {
+      return rejectPassthrough();
+    }
     upstreamAuth = parsedAuth.header;
   } else {
-    const role = await getUserProjectRole(c.get("db"), project, authUser!);
-    if (!canViewProject(role, project.visibility, true)) {
+    const role = await getUserProjectRole(db, project, authUser!);
+    if (
+      !canViewProject(role, project.visibility, true, project.groupVisibility)
+    ) {
       return proxyError("Not found", 404);
     }
     if (validated.scope === "read") {
@@ -454,6 +519,17 @@ async function proxyGitRequest(
       console.error("git_proxy_token_create_failed", error);
       return proxyError("Git storage is unreachable", 502);
     }
+    await recordAudit(db, {
+      actorId: authUser!.id,
+      projectId: project.id,
+      action: "git_proxy.ephemeral_token_issued",
+      detail: {
+        scope: validated.scope,
+        operation: validated.operation,
+        tokenId: ephemeralToken.id,
+      },
+      ipAddress: ip === "unknown" ? null : ip,
+    }).catch(() => {});
     upstreamAuth = `Bearer ${ephemeralToken.plaintext}`;
   }
 
@@ -506,27 +582,42 @@ async function proxyGitRequest(
     return proxyError("Git storage is unreachable", 502);
   }
 
-  // Stream Artifacts' response straight back. Copying the headers preserves
-  // Git's advertisement/pack content types and transport encoding.
-  const responseHeaders = new Headers(response.headers);
-  responseHeaders.delete("set-cookie");
+  if (response.status === 401 && parsedAuth.kind === "passthrough") {
+    await response.body?.cancel().catch(() => {});
+    return rejectPassthrough();
+  }
+
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel().catch(() => {});
+    await revokeEphemeral();
+    return proxyError("Git storage redirect refused", 502);
+  }
+
+  // Stream Artifacts' response straight back using an explicit response header
+  // allowlist so unexpected upstream headers are never forwarded on this origin.
+  const responseHeaders = new Headers();
+  const contentType = response.headers.get("content-type");
+  if (contentType) responseHeaders.set("content-type", contentType);
+  if (!ephemeralToken || !response.body) {
+    const contentEncoding = response.headers.get("content-encoding");
+    if (contentEncoding) {
+      responseHeaders.set("content-encoding", contentEncoding);
+    }
+    const contentLength = response.headers.get("content-length");
+    if (contentLength) {
+      responseHeaders.set("content-length", contentLength);
+    }
+  }
   responseHeaders.set("Cache-Control", "no-store");
   responseHeaders.set("X-Content-Type-Options", "nosniff");
   if (response.status === 401) {
-    responseHeaders.set(
-      "WWW-Authenticate",
-      `Basic realm="${configuredAppName(c.env.APP_NAME)}"`
-    );
+    const realm = configuredAppName(c.env.APP_NAME).replace(/["\\\r\n]/g, "");
+    responseHeaders.set("WWW-Authenticate", `Basic realm="${realm}"`);
   }
 
-  let body: ReadableStream<Uint8Array> | null = response.body;
-  if (ephemeralToken) {
-    if (response.body) {
-      responseHeaders.delete("content-encoding");
-      responseHeaders.delete("content-length");
-    }
-    body = attachStreamCleanup(response.body, revokeEphemeral, getWaitUntil(c));
-  }
+  const body = ephemeralToken
+    ? attachStreamCleanup(response.body, revokeEphemeral, getWaitUntil(c))
+    : response.body;
 
   return new Response(body, {
     status: response.status,
@@ -562,6 +653,7 @@ async function handleLegacyGitProxy(c: Context<AppEnv>): Promise<Response> {
         id: projects.id,
         groupId: projects.groupId,
         visibility: projects.visibility,
+        groupVisibility: groups.visibility,
         archivedAt: projects.archivedAt,
         groupArchivedAt: groups.archivedAt,
         provisioningState: projects.provisioningState,
@@ -613,6 +705,7 @@ async function handleProjectGitProxy(c: Context<AppEnv>): Promise<Response> {
         id: projects.id,
         groupId: projects.groupId,
         visibility: projects.visibility,
+        groupVisibility: groups.visibility,
         archivedAt: projects.archivedAt,
         groupArchivedAt: groups.archivedAt,
         provisioningState: projects.provisioningState,

@@ -6,7 +6,10 @@ import { IMPORT_TOKEN_PREFIX } from "@shared/constants";
 import { createApp } from "@worker/app";
 import { encodePktLine } from "@worker/services/git-direct-import";
 import { createImportedProjectFromUrl } from "@worker/services/project-imports";
-import { encryptProviderToken } from "@worker/services/token-vault";
+import {
+  encryptProviderToken,
+  importProxyAad,
+} from "@worker/services/token-vault";
 import {
   closeTestDatabase,
   getTestDatabase,
@@ -393,7 +396,8 @@ describe("provider connections and repository imports", () => {
       gitBaseUrl: "https://github.com",
       encryptedToken: await encryptProviderToken(
         providerKey,
-        "ghp_private_token"
+        "ghp_private_token",
+        importProxyAad(proxyImport.id, "github")
       ),
       expiresAt: new Date(Date.now() + 60_000),
     });

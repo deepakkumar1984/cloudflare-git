@@ -25,13 +25,14 @@ import {
   user,
   type MergeRequest,
 } from "@db/schema";
-import { writeBatch } from "@db/batch";
+import { chunkRows, writeBatch } from "@db/batch";
 import { likeContains } from "@shared/like";
 import {
   atLeast,
   canComment,
   canDeleteBranch,
   canDeleteNote,
+  canEditNote,
   canMarkMerged,
   canMergeMergeRequest,
   canReview,
@@ -64,7 +65,7 @@ import {
   listChangedFiles,
 } from "@worker/services/diff";
 import {
-  resolveRefSha,
+  resolveBranchSha,
   toCommitInput,
   upsertCommits,
   validatePath,
@@ -270,8 +271,14 @@ async function loadMrView(c: Context<AppEnv>, iid: number) {
       assignees: relations.assignees,
       reviewers: relations.reviewers,
       approvalCount: relations.approvalCount,
-      canEdit: canEditMr(row.mr, session?.user.id, role),
-      canDelete: canEditMr(row.mr, session?.user.id, role) && !archived,
+      canEdit:
+        row.mr.state === "merged"
+          ? atLeast(role, "maintainer") && !archived
+          : canEditMr(row.mr, session?.user.id, role),
+      canDelete:
+        canEditMr(row.mr, session?.user.id, role) &&
+        !archived &&
+        row.mr.state !== "merged",
       canReview: canReview(role) && !isAuthor && row.mr.state === "opened",
       canMerge:
         canMergeMergeRequest(role) && row.mr.state === "opened" && !archived,
@@ -300,13 +307,13 @@ async function validateMrRelations(
   authorId?: string
 ) {
   if (input.assigneeIds) {
-    await assertAssignableUsers(db, project, input.assigneeIds);
+    await assertAssignableUsers(db, project, input.assigneeIds, "reporter");
   }
   if (input.reviewerIds) {
     if (authorId && input.reviewerIds.includes(authorId)) {
       throw badRequest("You cannot request a review from the author");
     }
-    await assertAssignableUsers(db, project, input.reviewerIds);
+    await assertAssignableUsers(db, project, input.reviewerIds, "developer");
   }
   if (input.milestoneId) {
     const [milestone] = await db
@@ -328,6 +335,7 @@ mergeRequestRoutes.get(
   "/groups/:groupSlug/projects/:projectSlug/merge_requests",
   loadProject,
   async (c) => {
+    assertRole(c, "reporter");
     const project = c.get("project");
     const query = readQuery(c, mrListQuery);
     const db = c.get("db");
@@ -480,8 +488,8 @@ mergeRequestRoutes.post(
     }
     const db = c.get("db");
     const storage = getGitStorage(c.env);
-    const sourceSha = await resolveRefSha(db, project, input.sourceBranch);
-    const targetSha = await resolveRefSha(db, project, input.targetBranch);
+    const sourceSha = await resolveBranchSha(db, project, input.sourceBranch);
+    const targetSha = await resolveBranchSha(db, project, input.targetBranch);
     if (!sourceSha) throw badRequest("Source branch does not exist");
     if (!targetSha) throw badRequest("Target branch does not exist");
     if (await isAncestor(db, storage, project, sourceSha, targetSha)) {
@@ -513,24 +521,20 @@ mergeRequestRoutes.post(
           draft: input.draft,
         })
         .returning(),
-      ...(assignees.length > 0
-        ? [
-            db
-              .insert(mergeRequestAssignees)
-              .values(assignees.map((userId) => ({ mergeRequestId, userId }))),
-          ]
-        : []),
-      ...(reviewerIds.length > 0
-        ? [
-            db.insert(mergeRequestReviewers).values(
-              reviewerIds.map((userId) => ({
-                mergeRequestId,
-                userId,
-                requestedById: session.user.id,
-              }))
-            ),
-          ]
-        : []),
+      ...chunkRows(assignees, 40).map((chunk) =>
+        db
+          .insert(mergeRequestAssignees)
+          .values(chunk.map((userId) => ({ mergeRequestId, userId })))
+      ),
+      ...chunkRows(reviewerIds, 15).map((chunk) =>
+        db.insert(mergeRequestReviewers).values(
+          chunk.map((userId) => ({
+            mergeRequestId,
+            userId,
+            requestedById: session.user.id,
+          }))
+        )
+      ),
     ]);
     const mr = (createdRows as MergeRequest[])[0];
     if (!mr) throw new Error("Could not create merge request");
@@ -572,6 +576,7 @@ mergeRequestRoutes.get(
   "/groups/:groupSlug/projects/:projectSlug/merge_requests/:iid",
   loadProject,
   async (c) => {
+    assertRole(c, "reporter");
     const iid = Number(c.req.param("iid"));
     if (!Number.isInteger(iid) || iid < 1) {
       throw notFound("Merge request not found");
@@ -590,12 +595,30 @@ mergeRequestRoutes.patch(
       throw notFound("Merge request not found");
     }
     const row = await getMrRow(c, iid);
-    if (!canEditMr(row.mr, session.user.id, c.get("role"))) throw forbidden();
+    if (row.mr.state === "merged") {
+      if (!atLeast(c.get("role"), "maintainer")) {
+        throw forbidden(
+          "Merged merge requests can only be updated by maintainers"
+        );
+      }
+    } else if (!canEditMr(row.mr, session.user.id, c.get("role"))) {
+      throw forbidden();
+    }
     assertProjectWritable(c);
     const input = await readJson(c, mergeRequestUpdateSchema);
+    if (
+      row.mr.state === "merged" &&
+      (input.targetBranch !== undefined ||
+        input.reviewerIds !== undefined ||
+        input.draft !== undefined)
+    ) {
+      throw conflict(
+        "Target branch, reviewers, and draft state cannot be changed after a merge request is merged"
+      );
+    }
     const db = c.get("db");
     const project = c.get("project");
-    await validateMrRelations(db, project, input, session.user.id);
+    await validateMrRelations(db, project, input, row.mr.authorId);
 
     const targetChanged =
       Boolean(input.targetBranch) && input.targetBranch !== row.mr.targetBranch;
@@ -605,7 +628,7 @@ mergeRequestRoutes.patch(
       if (input.targetBranch === row.mr.sourceBranch) {
         throw badRequest("Source and target branches must differ");
       }
-      nextTargetSha = await resolveRefSha(db, project, input.targetBranch);
+      nextTargetSha = await resolveBranchSha(db, project, input.targetBranch);
       if (!nextTargetSha) throw badRequest("Target branch does not exist");
       if (row.mr.headSha) {
         nextBaseSha = (
@@ -667,16 +690,14 @@ mergeRequestRoutes.patch(
             db
               .delete(mergeRequestAssignees)
               .where(eq(mergeRequestAssignees.mergeRequestId, row.mr.id)),
-            ...(assigneeIds.length > 0
-              ? [
-                  db.insert(mergeRequestAssignees).values(
-                    assigneeIds.map((userId) => ({
-                      mergeRequestId: row.mr.id,
-                      userId,
-                    }))
-                  ),
-                ]
-              : []),
+            ...chunkRows(assigneeIds, 40).map((chunk) =>
+              db.insert(mergeRequestAssignees).values(
+                chunk.map((userId) => ({
+                  mergeRequestId: row.mr.id,
+                  userId,
+                }))
+              )
+            ),
           ]
         : []),
       ...(reviewerIds
@@ -687,17 +708,15 @@ mergeRequestRoutes.patch(
             db
               .delete(mergeRequestReviewers)
               .where(eq(mergeRequestReviewers.mergeRequestId, row.mr.id)),
-            ...(reviewerIds.length > 0
-              ? [
-                  db.insert(mergeRequestReviewers).values(
-                    reviewerIds.map((userId) => ({
-                      mergeRequestId: row.mr.id,
-                      userId,
-                      requestedById: session.user.id,
-                    }))
-                  ),
-                ]
-              : []),
+            ...chunkRows(reviewerIds, 15).map((chunk) =>
+              db.insert(mergeRequestReviewers).values(
+                chunk.map((userId) => ({
+                  mergeRequestId: row.mr.id,
+                  userId,
+                  requestedById: session.user.id,
+                }))
+              )
+            ),
           ]
         : []),
       ...(targetChanged
@@ -1026,6 +1045,9 @@ mergeRequestRoutes.delete(
     }
     const row = await getMrRow(c, iid);
     if (!canEditMr(row.mr, session.user.id, c.get("role"))) throw forbidden();
+    if (row.mr.state === "merged") {
+      throw conflict("Merged merge requests cannot be deleted");
+    }
     assertProjectWritable(c);
     const db = c.get("db");
     const project = c.get("project");
@@ -1390,6 +1412,7 @@ mergeRequestRoutes.get(
   "/groups/:groupSlug/projects/:projectSlug/merge_requests/:iid/notes",
   loadProject,
   async (c) => {
+    assertRole(c, "reporter");
     const iid = Number(c.req.param("iid"));
     if (!Number.isInteger(iid) || iid < 1) {
       throw notFound("Merge request not found");
@@ -1429,6 +1452,7 @@ mergeRequestRoutes.post(
   loadProject,
   async (c) => {
     const session = assertAuthenticated(c);
+    assertRole(c, "reporter");
     if (!canComment(c.get("role"))) throw forbidden();
     assertProjectWritable(c);
     const iid = Number(c.req.param("iid"));
@@ -1466,6 +1490,7 @@ mergeRequestRoutes.post(
       targetId: row.mr.id,
       targetIid: row.mr.iid,
       noteId: note.id,
+      requireReporter: true,
     });
     return c.json(
       {
@@ -1487,6 +1512,7 @@ mergeRequestRoutes.patch(
   loadProject,
   async (c) => {
     const session = assertAuthenticated(c);
+    assertRole(c, "reporter");
     assertProjectWritable(c);
     const iid = Number(c.req.param("iid"));
     if (!Number.isInteger(iid) || iid < 1) {
@@ -1508,7 +1534,10 @@ mergeRequestRoutes.patch(
       )
       .limit(1);
     if (!note) throw notFound("Comment not found");
-    if (!canDeleteNote(c.get("role"), note.authorId === session.user.id)) {
+    if (note.system) {
+      throw forbidden("System notes cannot be edited");
+    }
+    if (!canEditNote(c.get("role"), note.authorId === session.user.id)) {
       throw forbidden();
     }
     const [updated] = await db
@@ -1533,6 +1562,7 @@ mergeRequestRoutes.delete(
   loadProject,
   async (c) => {
     const session = assertAuthenticated(c);
+    assertRole(c, "reporter");
     assertProjectWritable(c);
     const iid = Number(c.req.param("iid"));
     if (!Number.isInteger(iid) || iid < 1) {
@@ -1553,6 +1583,9 @@ mergeRequestRoutes.delete(
       )
       .limit(1);
     if (!note) throw notFound("Comment not found");
+    if (note.system) {
+      throw forbidden("System notes cannot be deleted");
+    }
     if (!canDeleteNote(c.get("role"), note.authorId === session.user.id)) {
       throw forbidden();
     }

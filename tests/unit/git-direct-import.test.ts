@@ -168,18 +168,32 @@ describe("resolvePrivateImportProxyOrigin", () => {
     ).toBe("https://git.example.com");
   });
 
-  it("keeps localhost origin when ARTIFACTS_FAKE is enabled", () => {
-    const fakeEnv = {
+  it("keeps localhost origin only when ARTIFACTS_FAKE is enabled in development", () => {
+    const fakeDevEnv = {
       ARTIFACTS_FAKE: "true",
+      ENVIRONMENT: "development",
       APP_URL: "http://localhost:5173",
     } as unknown as Env;
 
     expect(
       resolvePrivateImportProxyOrigin(
-        fakeEnv,
+        fakeDevEnv,
         "http://localhost:5173/api/v1/groups/demo/projects/import"
       )
     ).toBe("http://localhost:5173");
+
+    const fakeProdEnv = {
+      ARTIFACTS_FAKE: "true",
+      ENVIRONMENT: "production",
+      APP_URL: "http://localhost:5173",
+    } as unknown as Env;
+
+    expect(
+      resolvePrivateImportProxyOrigin(
+        fakeProdEnv,
+        "http://localhost:5173/api/v1/groups/demo/projects/import"
+      )
+    ).toBeNull();
   });
 });
 
@@ -220,6 +234,37 @@ describe("Git Smart-HTTP pkt-line parsing", () => {
     expect(() => selectImportRefs(parsed, "missing", "main")).toThrow(
       'Branch "missing" was not found'
     );
+  });
+
+  it("rejects NUL bytes on subsequent ref lines and ignores malformed ref names", () => {
+    const withEmbeddedNul = concat(
+      encodePktLine("# service=git-upload-pack\n"),
+      flush(),
+      encodePktLine(`${SHA_A} refs/heads/main\0side-band-64k\n`),
+      encodePktLine(`${SHA_B} refs/heads/evil\0extra-cap\n`),
+      flush()
+    );
+    expect(() => parseInfoRefs(withEmbeddedNul, "git-upload-pack")).toThrow(
+      /malformed ref advertisement/i
+    );
+
+    const withInvalidRefs = concat(
+      encodePktLine("# service=git-upload-pack\n"),
+      flush(),
+      encodePktLine(
+        `${SHA_A} HEAD\0symref=HEAD:refs/heads/../escape side-band-64k\n`
+      ),
+      encodePktLine(`${SHA_A} refs/heads/main\n`),
+      encodePktLine(`${SHA_B} refs/heads/bad..name\n`),
+      encodePktLine(`${SHA_B} refs/heads/has space\n`),
+      encodePktLine(`${SHA_B} refs/heads/ctrl\x07char\n`),
+      encodePktLine(`${SHA_B} refs/heads/--upload-pack=sh\n`),
+      encodePktLine(`${SHA_B} refs/tags/-v1\n`),
+      flush()
+    );
+    const parsed = parseInfoRefs(withInvalidRefs, "git-upload-pack");
+    expect(parsed.headTarget).toBeNull();
+    expect(parsed.refs).toEqual([{ name: "refs/heads/main", sha: SHA_A }]);
   });
 
   it("parses empty repository capabilities sentinel", () => {

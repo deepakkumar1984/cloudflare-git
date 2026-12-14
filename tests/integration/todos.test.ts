@@ -191,12 +191,14 @@ describe("to-dos", () => {
     });
     expect(restore.status).toBe(200);
 
-    // Another user cannot mark someone else's to-do done.
+    // Another user cannot mark someone else's to-do done (and must not mutate it).
     const foreign = await call(`/api/v1/todos/${todos[0]!.id}/done`, {
       method: "POST",
       cookie: outsider,
     });
     expect(foreign.status).toBe(404);
+    const afterForeign = await call("/api/v1/todos", { cookie: member });
+    expect(afterForeign.json!.pendingCount).toBe(3);
 
     // Mark all done.
     const all = await call("/api/v1/todos/done-all", {

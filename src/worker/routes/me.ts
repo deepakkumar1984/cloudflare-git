@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, or, type SQL } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   events,
@@ -11,15 +11,16 @@ import {
   projects,
   user,
 } from "@db/schema";
+import { useFakeArtifacts } from "@worker/artifacts";
 import type { AppEnv } from "@worker/env";
 import {
   assertAuthenticated,
-  confidentialProjectIds,
-  viewableProjectIds,
+  isCodeProjectSql,
+  isViewableProjectSql,
 } from "@worker/services/access";
 import {
   presentActivityMetadata,
-  readableActivityCondition,
+  readableActivitySql,
 } from "@worker/services/events";
 import { ensurePersonalGroup } from "@worker/services/personal-groups";
 import { unauthorized } from "@worker/lib/errors";
@@ -61,7 +62,7 @@ meRoutes.get("/me", async (c) => {
 
   return c.json({
     user: safeUser(record),
-    artifactsFake: c.env.ARTIFACTS_FAKE === "true",
+    artifactsFake: useFakeArtifacts(c.env),
     groups: memberships.map(({ group, role }) => ({
       id: group.id,
       slug: group.slug,
@@ -78,24 +79,15 @@ meRoutes.get("/me", async (c) => {
 meRoutes.get("/dashboard", async (c) => {
   const session = assertAuthenticated(c);
   const db = c.get("db");
-  const ids = await viewableProjectIds(db, session);
 
-  if (ids.length === 0) {
-    return c.json({
-      assignedIssues: [],
-      reviewRequests: [],
-      recentProjects: [],
-      activity: [],
-    });
-  }
-
-  const confidentialIds = await confidentialProjectIds(db, session);
-  const assignedVisibility: SQL = confidentialIds.length
-    ? or(
-        eq(issues.confidential, false),
-        inArray(issues.projectId, confidentialIds)
-      )!
-    : eq(issues.confidential, false);
+  const assignedVisibility = or(
+    eq(issues.confidential, false),
+    isCodeProjectSql(issues.projectId, session)
+  )!;
+  const activityCanReadCode = sql<number>`case when ${isCodeProjectSql(
+    events.projectId,
+    session
+  )} then 1 else 0 end`;
 
   const [assignedIssues, reviewRequests, recentProjects, activity] =
     await Promise.all([
@@ -118,7 +110,7 @@ meRoutes.get("/dashboard", async (c) => {
           and(
             eq(issueAssignees.userId, session.user.id),
             eq(issues.state, "opened"),
-            inArray(issues.projectId, ids),
+            isViewableProjectSql(issues.projectId, session),
             assignedVisibility
           )
         )
@@ -146,7 +138,7 @@ meRoutes.get("/dashboard", async (c) => {
             eq(mergeRequestReviewers.userId, session.user.id),
             eq(mergeRequests.state, "opened"),
             eq(mergeRequestReviewers.state, "pending"),
-            inArray(mergeRequests.projectId, ids)
+            isCodeProjectSql(mergeRequests.projectId, session)
           )
         )
         .orderBy(desc(mergeRequests.updatedAt))
@@ -162,7 +154,7 @@ meRoutes.get("/dashboard", async (c) => {
         })
         .from(projects)
         .innerJoin(groups, eq(projects.groupId, groups.id))
-        .where(and(inArray(projects.id, ids)))
+        .where(isViewableProjectSql(projects.id, session))
         .orderBy(desc(projects.updatedAt))
         .limit(8),
       db
@@ -172,12 +164,12 @@ meRoutes.get("/dashboard", async (c) => {
           createdAt: events.createdAt,
           metadata: events.metadata,
           targetIid: events.targetIid,
-          projectId: events.projectId,
           projectSlug: projects.slug,
           projectName: projects.name,
           groupSlug: groups.slug,
           actorName: user.name,
           actorUsername: user.username,
+          canReadCode: activityCanReadCode,
         })
         .from(events)
         .leftJoin(projects, eq(events.projectId, projects.id))
@@ -185,27 +177,26 @@ meRoutes.get("/dashboard", async (c) => {
         .leftJoin(user, eq(events.actorId, user.id))
         .where(
           and(
-            inArray(events.projectId, ids),
-            readableActivityCondition(confidentialIds)
+            isViewableProjectSql(events.projectId, session),
+            readableActivitySql(session)
           )
         )
         .orderBy(desc(events.createdAt))
         .limit(20),
     ]);
 
-  const codeProjectIds = new Set(confidentialIds);
   return c.json({
     assignedIssues,
     reviewRequests,
     recentProjects,
     activity: activity.map((item) => {
-      const { projectId: _projectId, ...visible } = item;
+      const { canReadCode, ...visible } = item;
       return {
         ...visible,
         metadata: presentActivityMetadata(
           item.action,
           item.metadata as Record<string, unknown>,
-          item.projectId ? codeProjectIds.has(item.projectId) : false
+          Boolean(canReadCode)
         ),
       };
     }),

@@ -18,6 +18,7 @@ import {
   configuredAppName,
   type Visibility,
 } from "@shared/constants";
+import { branchSchema } from "@shared/schemas";
 import type { GitStorage } from "@worker/artifacts";
 import { isArtifactsErrorCode } from "@worker/artifacts/types";
 import { recordEvent } from "./events";
@@ -63,7 +64,9 @@ export async function createProjectShell(
         name: input.name,
         description: input.description,
         visibility: input.visibility,
-        defaultBranch: input.defaultBranch || DEFAULT_BRANCH,
+        defaultBranch: branchSchema.safeParse(input.defaultBranch).success
+          ? input.defaultBranch
+          : DEFAULT_BRANCH,
         artifactsNamespace,
         artifactsRepoName,
         createdBy: creator.id,

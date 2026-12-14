@@ -147,6 +147,9 @@ export const MAX_PAGE_SIZE = 100;
 export const MAX_TITLE_LENGTH = 255;
 export const MAX_BODY_LENGTH = 100_000;
 export const MAX_INLINE_FILE_BYTES = 1_048_576;
+export const MAX_RAW_FILE_BYTES = 25 * 1_048_576;
+export const MAX_BOARD_ISSUES = 500;
+export const MAX_MENTIONS_PER_NOTE = 25;
 export const MAX_DIFF_FILES = 300;
 export const MAX_TREE_ENTRIES = 2_000;
 export const MAX_PATH_SEGMENTS = 50;
@@ -171,8 +174,10 @@ export const GIT_PROVIDER_LABELS: Record<GitProvider, string> = {
   gitlab: "GitLab",
 };
 
-export const IMPORT_PROXY_TTL_SECONDS = 30 * 60;
-export const IMPORT_PROXY_MAX_REQUESTS_PER_MINUTE = 600;
+export const IMPORT_PROXY_TTL_SECONDS = 10 * 60;
+export const IMPORT_PROXY_MAX_REQUESTS_PER_MINUTE = 120;
+export const IMPORT_PROXY_MAX_SESSION_REQUESTS = 16;
+export const IMPORT_PROXY_MAX_UPLOAD_PACKS = 4;
 /** Artifacts rejects pushes above 64 MiB. The proxies enforce the same cap. */
 export const GIT_HTTP_MAX_BODY_BYTES = 64 * 1024 * 1024;
 export const MAX_IMPORT_DEPTH = 10_000;

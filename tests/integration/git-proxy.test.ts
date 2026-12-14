@@ -19,6 +19,8 @@ import {
 
 const origin = "http://localhost:5173";
 const accountId = "0123456789abcdef0123456789abcdef";
+const readArtifactsToken = "art_v1_readtoken0123456789abcdef012345";
+const writeArtifactsToken = "art_v1_writetoken123456789abcdef012345";
 
 let app: ReturnType<typeof createApp>;
 let env: Env;
@@ -172,7 +174,7 @@ describe("Git smart-HTTP proxy", () => {
       `/git/cloudflare-git/${repoName}.git/info/refs?service=git-upload-pack`,
       {
         headers: {
-          authorization: "Bearer art_test",
+          authorization: `Bearer ${readArtifactsToken}`,
           cookie: "session=must-not-leak",
           "git-protocol": "version=2",
         },
@@ -190,7 +192,7 @@ describe("Git smart-HTTP proxy", () => {
     const [url, init] = upstream.mock.calls[0]!;
     expect(String(url)).toBe(`${remote}/info/refs?service=git-upload-pack`);
     const headers = new Headers(init?.headers);
-    expect(headers.get("authorization")).toBe("Bearer art_test");
+    expect(headers.get("authorization")).toBe(`Bearer ${readArtifactsToken}`);
     expect(headers.get("git-protocol")).toBe("version=2");
     expect(headers.get("cookie")).toBeNull();
   });
@@ -207,7 +209,7 @@ describe("Git smart-HTTP proxy", () => {
       {
         method: "POST",
         headers: {
-          authorization: "Bearer art_write",
+          authorization: `Bearer ${writeArtifactsToken}`,
           "content-type": "application/x-git-receive-pack-request",
           "content-length": "8",
         },
@@ -223,9 +225,11 @@ describe("Git smart-HTTP proxy", () => {
     expect(forwarded.get("cookie")).toBeNull();
   });
 
-  it("requires an Artifacts token and rejects unknown repositories", async () => {
+  it("requires an Artifacts token and does not leak unknown repositories on passthrough", async () => {
     const { repoName } = await createProject();
-    const upstream = stubUpstream(() => new Response("unexpected"));
+    const upstream = stubUpstream(
+      () => new Response("unauthorized", { status: 401 })
+    );
 
     const unauthenticated = await call(
       `/git/cloudflare-git/${repoName}.git/info/refs?service=git-upload-pack`
@@ -233,12 +237,28 @@ describe("Git smart-HTTP proxy", () => {
     expect(unauthenticated.status).toBe(401);
     expect(unauthenticated.headers.get("www-authenticate")).toContain("Basic");
 
+    const invalidBearer = await call(
+      `/git/cloudflare-git/${repoName}.git/info/refs?service=git-upload-pack`,
+      { headers: { authorization: "Bearer not-an-artifacts-token" } }
+    );
+    expect(invalidBearer.status).toBe(401);
+    expect(upstream).not.toHaveBeenCalled();
+
+    // Missing repo and existing repo with rejected Artifacts token both return uniform 401.
     const unknown = await call(
       "/git/cloudflare-git/p-doesnotexist.git/info/refs?service=git-upload-pack",
-      { headers: { authorization: "Bearer art_test" } }
+      { headers: { authorization: `Bearer ${readArtifactsToken}` } }
     );
-    expect(unknown.status).toBe(404);
+    expect(unknown.status).toBe(401);
     expect(upstream).not.toHaveBeenCalled();
+
+    const existingRejected = await call(
+      `/git/cloudflare-git/${repoName}.git/info/refs?service=git-upload-pack`,
+      { headers: { authorization: `Bearer ${readArtifactsToken}` } }
+    );
+    expect(existingRejected.status).toBe(401);
+    expect(await existingRejected.text()).toBe(await unknown.text());
+    expect(upstream).toHaveBeenCalledTimes(1);
   });
 
   it("only accepts Git smart-HTTP operations", async () => {
@@ -247,13 +267,16 @@ describe("Git smart-HTTP proxy", () => {
 
     const unsupported = await call(
       `/git/cloudflare-git/${repoName}.git/objects/info/packs`,
-      { headers: { authorization: "Bearer art_test" } }
+      { headers: { authorization: `Bearer ${readArtifactsToken}` } }
     );
     expect(unsupported.status).toBe(404);
 
     const wrongMethod = await call(
       `/git/cloudflare-git/${repoName}.git/info/refs?service=git-upload-pack`,
-      { method: "PUT", headers: { authorization: "Bearer art_test" } }
+      {
+        method: "PUT",
+        headers: { authorization: `Bearer ${readArtifactsToken}` },
+      }
     );
     expect(wrongMethod.status).toBe(405);
     expect(upstream).not.toHaveBeenCalled();
@@ -312,7 +335,7 @@ describe("Git smart-HTTP proxy", () => {
       "/proxy-group/proxy-project.git/info/refs?service=git-upload-pack",
       {
         headers: {
-          authorization: "Bearer art_test",
+          authorization: `Bearer ${readArtifactsToken}`,
           cookie: "session=must-not-leak",
         },
       }
@@ -329,7 +352,7 @@ describe("Git smart-HTTP proxy", () => {
     const push = await call("/Proxy-Group/Proxy-Project.git/git-receive-pack", {
       method: "POST",
       headers: {
-        authorization: "Bearer art_write",
+        authorization: `Bearer ${writeArtifactsToken}`,
         "content-type": "application/x-git-receive-pack-request",
       },
       body: "packdata",
@@ -348,9 +371,9 @@ describe("Git smart-HTTP proxy", () => {
 
     const missing = await call(
       "/proxy-group/no-such-project.git/info/refs?service=git-upload-pack",
-      { headers: { authorization: "Bearer art_test" } }
+      { headers: { authorization: `Bearer ${readArtifactsToken}` } }
     );
-    expect(missing.status).toBe(404);
+    expect(missing.status).toBe(401);
   });
 
   it("authenticates username/email + password over Basic auth and mints/revokes ephemeral Artifacts tokens", async () => {
@@ -641,18 +664,26 @@ describe("Git smart-HTTP proxy", () => {
   });
 
   it("keeps Basic Artifacts-token passthrough working alongside user passwords", async () => {
-    await createProject();
+    const { cookie } = await createProject();
     const upstream = stubUpstream(() => new Response("ok", { status: 200 }));
 
-    // Basic x:<token> passes through untouched
+    // Basic x:<valid Artifacts token> passes through
     const xBasic = await call(
       "/proxy-group/proxy-project.git/info/refs?service=git-upload-pack",
-      { headers: { authorization: basicHeader("x", "art_custom_token") } }
+      { headers: { authorization: basicHeader("x", readArtifactsToken) } }
     );
     expect(xBasic.status).toBe(200);
     expect(
       new Headers(upstream.mock.calls[0]?.[1]?.headers).get("authorization")
-    ).toBe(basicHeader("x", "art_custom_token"));
+    ).toBe(basicHeader("x", readArtifactsToken));
+
+    // Basic x:<non-Artifacts string> is rejected with 401 without calling upstream
+    const xBogus = await call(
+      "/proxy-group/proxy-project.git/info/refs?service=git-upload-pack",
+      { headers: { authorization: basicHeader("x", "not-a-valid-token") } }
+    );
+    expect(xBogus.status).toBe(401);
+    expect(upstream).toHaveBeenCalledTimes(1);
 
     // Basic <username>:art_v1_...?expires=... forwards as Basic x:<secret> without expiry query
     const userToken = await call(
@@ -670,6 +701,64 @@ describe("Git smart-HTTP proxy", () => {
     expect(
       new Headers(upstream.mock.calls[1]?.[1]?.headers).get("authorization")
     ).toBe(basicHeader("x", "art_v1_0123456789abcdef0123456789abcdef"));
+
+    // Archived projects reject passthrough writes without calling upstream
+    const archived = await call(
+      "/api/v1/groups/proxy-group/projects/proxy-project/archive",
+      { method: "POST", headers: { cookie } }
+    );
+    expect(archived.status).toBe(200);
+    const archivedPush = await call(
+      "/proxy-group/proxy-project.git/git-receive-pack",
+      {
+        method: "POST",
+        headers: { authorization: `Bearer ${writeArtifactsToken}` },
+        body: "pack",
+      }
+    );
+    expect(archivedPush.status).toBe(401);
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+
+  it("rate-limits repeated failed passthrough token probes per IP", async () => {
+    await createProject();
+    const prodEnv = {
+      ...env,
+      ENVIRONMENT: undefined,
+    } as unknown as Env;
+    const upstream = stubUpstream(
+      () => new Response("unauthorized", { status: 401 })
+    );
+
+    for (let i = 0; i < 30; i += 1) {
+      const probe = await app.request(
+        `${origin}/proxy-group/missing-${i}.git/info/refs?service=git-upload-pack`,
+        {
+          headers: {
+            authorization: `Bearer ${readArtifactsToken}`,
+            "cf-connecting-ip": "203.0.113.55",
+          },
+        },
+        prodEnv
+      );
+      expect(probe.status).toBe(401);
+    }
+
+    const throttled = await app.request(
+      `${origin}/proxy-group/proxy-project.git/info/refs?service=git-upload-pack`,
+      {
+        headers: {
+          authorization: `Bearer ${readArtifactsToken}`,
+          "cf-connecting-ip": "203.0.113.55",
+        },
+      },
+      prodEnv
+    );
+    expect(throttled.status).toBe(429);
+    expect(Number(throttled.headers.get("retry-after"))).toBeGreaterThanOrEqual(
+      1
+    );
+    expect(upstream).not.toHaveBeenCalled();
   });
 
   it("revokes the ephemeral token when the upstream fetch fails", async () => {
@@ -695,9 +784,13 @@ describe("Git smart-HTTP proxy", () => {
 
   it("rate-limits repeated failed Basic auth attempts without throttling valid requests", async () => {
     await createProject();
+    const fakeStorage = getFakeGitStorage();
     const prodEnv = {
       ...env,
       ENVIRONMENT: undefined,
+      ARTIFACTS: {
+        get: async (name: string) => fakeStorage.repos.get(name),
+      },
     } as unknown as Env;
     const upstream = stubUpstream(() => new Response("ok", { status: 200 }));
 

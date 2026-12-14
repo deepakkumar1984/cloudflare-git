@@ -15,6 +15,8 @@ import {
   type ServerRef,
   stripTokenExpiry,
 } from "./types";
+import { MAX_RAW_FILE_BYTES } from "@shared/constants";
+import { tooLarge } from "@worker/lib/errors";
 import {
   createRemoteRef,
   deleteRemoteRef,
@@ -121,9 +123,16 @@ function cloneTreeEntry(entry: ArtifactsTreeEntry): ArtifactsTreeEntry {
 }
 
 async function materializeDisposableBlob(
-  blob: Blob | null
+  blob: Blob | null,
+  maxBytes?: number
 ): Promise<Blob | null> {
   if (!blob) return null;
+  if (maxBytes !== undefined && blob.size > maxBytes) {
+    disposeRpcValue(blob);
+    throw tooLarge(
+      "File is too large to download via the web interface. Clone the repository over Git instead."
+    );
+  }
   if (!hasDisposer(blob)) return blob;
   try {
     const bytes = await blob.arrayBuffer();
@@ -184,10 +193,16 @@ function wrapRepositoryHandle(repo: ArtifactsRepo): ArtifactsRepoLike {
       }
     },
     async readBlob(hash) {
-      return materializeDisposableBlob(await repo.readBlob(hash));
+      return materializeDisposableBlob(
+        await repo.readBlob(hash),
+        MAX_RAW_FILE_BYTES
+      );
     },
     async readFile(args) {
-      return materializeDisposableBlob(await repo.readFile(args));
+      return materializeDisposableBlob(
+        await repo.readFile(args),
+        MAX_RAW_FILE_BYTES
+      );
     },
     async log(opts) {
       const raw = await repo.log(opts);

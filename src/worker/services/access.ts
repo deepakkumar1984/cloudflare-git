@@ -1,4 +1,5 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { Context, MiddlewareHandler } from "hono";
 import type { Database } from "@db/client";
 import {
@@ -198,7 +199,14 @@ export const loadProject: MiddlewareHandler<AppEnv> = async (c, next) => {
     session,
     groupRole
   );
-  if (!canViewProject(role, row.project.visibility, Boolean(session))) {
+  if (
+    !canViewProject(
+      role,
+      row.project.visibility,
+      Boolean(session),
+      row.group.visibility
+    )
+  ) {
     throw notFound("Project not found");
   }
 
@@ -295,6 +303,85 @@ export async function confidentialProjectIds(
       ),
   ]);
   return [...new Set([...direct, ...inherited].map((row) => row.id))];
+}
+
+/**
+ * SQL predicate checking whether `projectIdCol` is visible to `session`.
+ * Uses subqueries (at most 2 bound parameters) so queries never hit D1's
+ * 100-parameter limit regardless of how many projects exist.
+ */
+export function isViewableProjectSql(
+  projectIdCol: AnySQLiteColumn,
+  session: SessionLike
+): SQL {
+  if (!session) return sql`0 = 1`;
+  if (isAdminSession(session)) return sql`1 = 1`;
+  const userId = session.user.id;
+  return sql`(
+    ${projectIdCol} in (
+      select project_id from project_members where user_id = ${userId}
+    )
+    or ${projectIdCol} in (
+      select p.id from projects p
+      inner join group_members gm on p.group_id = gm.group_id
+      where gm.user_id = ${userId}
+    )
+    or ${projectIdCol} in (
+      select p.id from projects p
+      inner join groups g on p.group_id = g.id
+      where p.visibility = 'internal' and g.visibility = 'internal'
+    )
+  )`;
+}
+
+/**
+ * SQL predicate checking whether `session` holds any explicit membership
+ * (direct project member, group member, or site admin) on `projectIdCol`.
+ */
+export function isMemberProjectSql(
+  projectIdCol: AnySQLiteColumn,
+  session: SessionLike
+): SQL {
+  if (!session) return sql`0 = 1`;
+  if (isAdminSession(session)) return sql`1 = 1`;
+  const userId = session.user.id;
+  return sql`(
+    ${projectIdCol} in (
+      select project_id from project_members where user_id = ${userId}
+    )
+    or ${projectIdCol} in (
+      select p.id from projects p
+      inner join group_members gm on p.group_id = gm.group_id
+      where gm.user_id = ${userId}
+    )
+  )`;
+}
+
+/**
+ * SQL predicate checking whether `session` holds reporter+ on `projectIdCol`
+ * (can view code, merge requests, and confidential issues). Binds at most 2
+ * parameters to stay well under D1's 100-parameter cap.
+ */
+export function isCodeProjectSql(
+  projectIdCol: AnySQLiteColumn,
+  session: SessionLike
+): SQL {
+  if (!session) return sql`0 = 1`;
+  if (isAdminSession(session)) return sql`1 = 1`;
+  const userId = session.user.id;
+  return sql`(
+    ${projectIdCol} in (
+      select project_id from project_members
+      where user_id = ${userId}
+        and role in ('reporter', 'developer', 'maintainer', 'owner')
+    )
+    or ${projectIdCol} in (
+      select p.id from projects p
+      inner join group_members gm on p.group_id = gm.group_id
+      where gm.user_id = ${userId}
+        and gm.role in ('reporter', 'developer', 'maintainer', 'owner')
+    )
+  )`;
 }
 
 export function groupSummary(group: Group, role: Role | null) {

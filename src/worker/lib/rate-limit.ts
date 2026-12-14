@@ -1,6 +1,6 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, lt, or, sql } from "drizzle-orm";
 import type { Database } from "@db/client";
-import { rateLimit } from "@db/schema";
+import { appRateLimit, rateLimit } from "@db/schema";
 
 export interface RateLimitDecision {
   allowed: boolean;
@@ -8,9 +8,9 @@ export interface RateLimitDecision {
 }
 
 /**
- * Read-only check against the shared D1 fixed-window limiter. Useful when only
- * failed attempts should consume quota, without doing expensive work while a
- * key is already throttled.
+ * Read-only check against the dedicated D1 fixed-window limiter. Useful when
+ * only failed attempts should consume quota, without doing expensive work
+ * while a key is already throttled.
  */
 export async function checkRateLimit(
   db: Database,
@@ -22,11 +22,11 @@ export async function checkRateLimit(
   const storedKey = `app:${key}`;
   const [row] = await db
     .select({
-      count: rateLimit.count,
-      lastRequest: rateLimit.lastRequest,
+      count: appRateLimit.count,
+      lastRequest: appRateLimit.lastRequest,
     })
-    .from(rateLimit)
-    .where(eq(rateLimit.key, storedKey))
+    .from(appRateLimit)
+    .where(eq(appRateLimit.key, storedKey))
     .limit(1);
   if (!row || now - row.lastRequest >= windowMs || row.count < limit) {
     return { allowed: true, retryAfterSeconds: 0 };
@@ -41,8 +41,9 @@ export async function checkRateLimit(
 }
 
 /**
- * Fixed-window limiter stored in D1 so the count is shared across Worker
- * isolates. The upsert is one statement, which D1 runs atomically.
+ * Fixed-window limiter stored in a dedicated D1 table (`app_rate_limit`) so
+ * counts are shared across Worker isolates and isolated from Better Auth's
+ * 60-second `rate_limit` table pruner. The upsert is one atomic statement.
  */
 export async function consumeRateLimit(
   db: Database,
@@ -51,31 +52,37 @@ export async function consumeRateLimit(
   windowMs: number
 ): Promise<RateLimitDecision> {
   const now = Date.now();
+  const expiresAt = now + windowMs;
   const storedKey = `app:${key}`;
   const rows = await db
-    .insert(rateLimit)
+    .insert(appRateLimit)
     .values({
       id: crypto.randomUUID(),
       key: storedKey,
       count: 1,
       lastRequest: now,
+      expiresAt,
     })
     .onConflictDoUpdate({
-      target: rateLimit.key,
+      target: appRateLimit.key,
       set: {
         count: sql`case
-          when ${now} - rate_limit.last_request >= ${windowMs} then 1
-          else rate_limit.count + 1
+          when ${now} - app_rate_limit.last_request >= ${windowMs} then 1
+          else app_rate_limit.count + 1
         end`,
         lastRequest: sql`case
-          when ${now} - rate_limit.last_request >= ${windowMs} then ${now}
-          else rate_limit.last_request
+          when ${now} - app_rate_limit.last_request >= ${windowMs} then ${now}
+          else app_rate_limit.last_request
+        end`,
+        expiresAt: sql`case
+          when ${now} - app_rate_limit.last_request >= ${windowMs} then ${expiresAt}
+          else app_rate_limit.expires_at
         end`,
       },
     })
     .returning({
-      count: rateLimit.count,
-      lastRequest: rateLimit.lastRequest,
+      count: appRateLimit.count,
+      lastRequest: appRateLimit.lastRequest,
     });
   const row = rows[0];
   if (!row || row.count <= limit) {
@@ -88,4 +95,24 @@ export async function consumeRateLimit(
       Math.ceil((row.lastRequest + windowMs - now) / 1_000)
     ),
   };
+}
+
+/** Removes expired rate-limit buckets so D1 tables stay bounded. */
+export async function pruneRateLimits(
+  db: Database,
+  maxAgeMs = 24 * 60 * 60 * 1_000
+): Promise<void> {
+  const now = Date.now();
+  const cutoff = now - maxAgeMs;
+  await Promise.all([
+    db
+      .delete(appRateLimit)
+      .where(
+        or(
+          lt(appRateLimit.expiresAt, now),
+          lt(appRateLimit.lastRequest, cutoff)
+        )
+      ),
+    db.delete(rateLimit).where(lt(rateLimit.lastRequest, cutoff)),
+  ]);
 }

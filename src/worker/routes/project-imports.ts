@@ -196,14 +196,16 @@ projectImportRoutes.get(
   "/groups/:groupSlug/projects/:projectSlug/import",
   loadProject,
   async (c) => {
+    const role = assertRole(c, "reporter");
     const project = c.get("project");
-    const role = c.get("role");
-    const job = await pollProjectImport(
-      c.get("db"),
-      getGitStorage(c.env),
-      c.env,
-      project.id
-    );
+    const job = atLeast(role, "maintainer")
+      ? await pollProjectImport(
+          c.get("db"),
+          getGitStorage(c.env),
+          c.env,
+          project.id
+        )
+      : await latestProjectImport(c.get("db"), project.id);
     return c.json({
       import: job ? importSummary(job) : null,
       canReimport:

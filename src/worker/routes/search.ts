@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { groups, issues, mergeRequests, projects } from "@db/schema";
 import { likeContains } from "@shared/like";
@@ -6,8 +6,8 @@ import { searchSchema } from "@shared/schemas";
 import type { AppEnv } from "@worker/env";
 import {
   assertAuthenticated,
-  confidentialProjectIds,
-  viewableProjectIds,
+  isCodeProjectSql,
+  isViewableProjectSql,
 } from "@worker/services/access";
 import { readQuery } from "@worker/lib/errors";
 
@@ -17,24 +17,11 @@ searchRoutes.get("/search", async (c) => {
   const session = assertAuthenticated(c);
   const input = readQuery(c, searchSchema);
   const db = c.get("db");
-  const ids = await viewableProjectIds(db, session);
-  if (ids.length === 0) {
-    return c.json({
-      projects: [],
-      issues: [],
-      mergeRequests: [],
-      query: input.q,
-    });
-  }
-
-  const confidentialIds = await confidentialProjectIds(db, session);
   const pattern = likeContains(input.q);
-  const issueVisibility: SQL = confidentialIds.length
-    ? or(
-        eq(issues.confidential, false),
-        inArray(issues.projectId, confidentialIds)
-      )!
-    : eq(issues.confidential, false);
+  const issueVisibility = or(
+    eq(issues.confidential, false),
+    isCodeProjectSql(issues.projectId, session)
+  )!;
 
   const [projectRows, issueRows, mergeRequestRows] = await Promise.all([
     db
@@ -50,7 +37,7 @@ searchRoutes.get("/search", async (c) => {
       .innerJoin(groups, eq(projects.groupId, groups.id))
       .where(
         and(
-          inArray(projects.id, ids),
+          isViewableProjectSql(projects.id, session),
           or(
             sql`${projects.name} LIKE ${pattern} ESCAPE '\\'`,
             sql`${projects.slug} LIKE ${pattern} ESCAPE '\\'`,
@@ -77,7 +64,7 @@ searchRoutes.get("/search", async (c) => {
       .innerJoin(groups, eq(projects.groupId, groups.id))
       .where(
         and(
-          inArray(issues.projectId, ids),
+          isViewableProjectSql(issues.projectId, session),
           issueVisibility,
           or(
             sql`${issues.title} LIKE ${pattern} ESCAPE '\\'`,
@@ -105,7 +92,7 @@ searchRoutes.get("/search", async (c) => {
       .innerJoin(groups, eq(projects.groupId, groups.id))
       .where(
         and(
-          inArray(mergeRequests.projectId, ids),
+          isCodeProjectSql(mergeRequests.projectId, session),
           or(
             sql`${mergeRequests.title} LIKE ${pattern} ESCAPE '\\'`,
             sql`${mergeRequests.description} LIKE ${pattern} ESCAPE '\\'`

@@ -12,6 +12,8 @@ import {
 import {
   decryptProviderToken,
   encryptProviderToken,
+  importProxyAad,
+  providerConnectionAad,
   providerTokenSecret,
 } from "@worker/services/token-vault";
 
@@ -47,20 +49,64 @@ describe("provider token encryption", () => {
         PROVIDER_TOKEN_KEY: "short",
       })
     ).toThrow();
+    expect(() =>
+      providerTokenSecret({
+        BETTER_AUTH_SECRET: authSecret,
+        PROVIDER_TOKEN_KEY: authSecret,
+      })
+    ).toThrow(/distinct/);
   });
 
-  it("round-trips tokens without storing plaintext", async () => {
+  it("round-trips tokens without storing plaintext and binds AAD context", async () => {
     const secret = "unit-secret-".repeat(4);
     const token = "ghp_super_secret_token_value";
-    const first = await encryptProviderToken(secret, token);
-    const second = await encryptProviderToken(secret, token);
+    const aad = providerConnectionAad("user-1", "github");
+    const first = await encryptProviderToken(secret, token, aad);
+    const second = await encryptProviderToken(secret, token, aad);
 
+    expect(first.startsWith("v2.")).toBe(true);
     expect(first).not.toContain(token);
     expect(first).not.toBe(second);
-    await expect(decryptProviderToken(secret, first)).resolves.toBe(token);
+    await expect(decryptProviderToken(secret, first, aad)).resolves.toBe(token);
     await expect(
-      decryptProviderToken("different-secret-".repeat(3), first)
+      decryptProviderToken(
+        secret,
+        first,
+        providerConnectionAad("user-2", "github")
+      )
     ).rejects.toThrow();
+    await expect(
+      decryptProviderToken(secret, first, importProxyAad("imp-1", "github"))
+    ).rejects.toThrow();
+    await expect(
+      decryptProviderToken("different-secret-".repeat(3), first, aad)
+    ).rejects.toThrow();
+
+    // Legacy v1 envelopes remain readable for seamless upgrades.
+    const encoder = new TextEncoder();
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      encoder.encode(`cloudflare-git:provider-token:v1:${secret}`)
+    );
+    const legacyKey = await crypto.subtle.importKey(
+      "raw",
+      digest,
+      "AES-GCM",
+      false,
+      ["encrypt"]
+    );
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(
+      await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv },
+        legacyKey,
+        encoder.encode(token)
+      )
+    );
+    const legacyEnvelope = `v1.${btoa(String.fromCharCode(...iv))}.${btoa(String.fromCharCode(...ct))}`;
+    await expect(
+      decryptProviderToken(secret, legacyEnvelope, aad)
+    ).resolves.toBe(token);
   });
 
   it("rejects tampered envelopes", async () => {
@@ -70,6 +116,7 @@ describe("provider token encryption", () => {
     const tampered = `${parts[0]}.${parts[1]}.${parts[2]!.slice(0, -2)}AA`;
     await expect(decryptProviderToken(secret, tampered)).rejects.toThrow();
     await expect(decryptProviderToken(secret, "v2.bad.bad")).rejects.toThrow();
+    await expect(decryptProviderToken(secret, "v9.bad.bad")).rejects.toThrow();
   });
 });
 

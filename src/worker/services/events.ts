@@ -1,15 +1,21 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { Database } from "@db/client";
 import { auditEvents, events } from "@db/schema";
+import type { AppEnv } from "@worker/env";
+import { isCodeProjectSql, isMemberProjectSql } from "./access";
 
 const CODE_METADATA_FIELDS: Record<string, readonly string[]> = {
   push: ["ref", "before", "after", "repo", "unverifiedAuthor"],
   "branch.created": ["branch", "from", "sha"],
   "branch.deleted": ["branch", "sha"],
+  "mr.merged": ["detection", "targetSha"],
   "project.imported": ["externalRepo", "branch"],
   "project.reimported": ["externalRepo", "branch"],
   "project.import_failed": ["externalRepo", "error"],
 };
+
+const CODE_ONLY_ACTIONS = sql`('push', 'branch.created', 'branch.deleted', 'project.imported', 'project.reimported', 'project.import_failed')`;
+const MEMBER_ONLY_ACTIONS = sql`('project.member_added', 'project.member_updated', 'project.member_removed', 'group.member_added', 'group.member_updated', 'group.member_removed')`;
 
 /**
  * Drops issue titles for everyone, and drops repository details from viewers
@@ -32,16 +38,27 @@ export function presentActivityMetadata(
 }
 
 /**
- * Hides activity rows that point at a confidential issue the viewer cannot
- * open. `codeProjectIds` are projects where the viewer is reporter or higher.
- * An empty list hides every confidential issue event.
+ * Hides activity rows that point at confidential issues, merge requests,
+ * repository/import actions (for viewers below reporter), or member-roster
+ * actions (for non-members viewing internal projects).
  */
-export function readableActivityCondition(codeProjectIds: string[]): SQL {
+export function readableActivityCondition(
+  codeProjectIds: string[],
+  isMember = true
+): SQL {
+  const memberGate = isMember
+    ? sql`1 = 1`
+    : sql`${events.action} not in ${MEMBER_ONLY_ACTIONS}`;
   if (codeProjectIds.length === 0) {
-    return sql`not (
-      ${events.targetType} = 'issue'
-      and ${events.targetId} in (
-        select id from issues where confidential = 1
+    return sql`(
+      coalesce(${events.targetType}, '') != 'merge_request'
+      and ${events.action} not in ${CODE_ONLY_ACTIONS}
+      and ${memberGate}
+      and not (
+        coalesce(${events.targetType}, '') = 'issue'
+        and ${events.targetId} in (
+          select id from issues where confidential = 1
+        )
       )
     )`;
   }
@@ -49,12 +66,52 @@ export function readableActivityCondition(codeProjectIds: string[]): SQL {
     codeProjectIds.map((id) => sql`${id}`),
     sql`, `
   );
-  return sql`not (
-    ${events.targetType} = 'issue'
-    and ${events.targetId} in (
-      select id from issues
-      where confidential = 1
-      and project_id not in (${list})
+  return sql`(
+    ${memberGate}
+    and not (
+      (
+        coalesce(${events.targetType}, '') = 'issue'
+        and ${events.targetId} in (
+          select id from issues
+          where confidential = 1
+          and project_id not in (${list})
+        )
+      )
+      or (
+        (
+          coalesce(${events.targetType}, '') = 'merge_request'
+          or ${events.action} in ${CODE_ONLY_ACTIONS}
+        )
+        and ${events.projectId} not in (${list})
+      )
+    )
+  )`;
+}
+
+/**
+ * Constant-parameter version of `readableActivityCondition` safe for D1's
+ * 100-parameter cap across any number of projects.
+ */
+export function readableActivitySql(
+  session: AppEnv["Variables"]["session"]
+): SQL {
+  const canReadCode = isCodeProjectSql(events.projectId, session);
+  const isMember = isMemberProjectSql(events.projectId, session);
+  return sql`(
+    (
+      ${canReadCode}
+      or (
+        coalesce(${events.targetType}, '') != 'merge_request'
+        and ${events.action} not in ${CODE_ONLY_ACTIONS}
+        and not (
+          coalesce(${events.targetType}, '') = 'issue'
+          and ${events.targetId} in (select id from issues where confidential = 1)
+        )
+      )
+    )
+    and (
+      ${isMember}
+      or ${events.action} not in ${MEMBER_ONLY_ACTIONS}
     )
   )`;
 }
